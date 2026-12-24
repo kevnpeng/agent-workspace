@@ -2,7 +2,7 @@
 
 ## Overview
 
-A fast macOS workspace for coding with AI agents. It brings Claude, Gemini, and ChatGPT into one interface, using the subscriptions you already pay for and one shared set of rules and skills.
+A fast, open-source macOS workspace for coding with AI agents. It brings Claude, Gemini, and ChatGPT into one interface, using the subscriptions you already pay for and one shared set of rules and skills.
 
 ## Problem
 
