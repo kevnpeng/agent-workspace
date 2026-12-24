@@ -1,5 +1,7 @@
 # Agent Workspace PRD
 
+Tentative product name: Marimba (marimba.dev)
+
 ## Overview
 
 A fast, open-source macOS workspace for coding with AI agents. It brings Claude, Gemini, and ChatGPT into one interface, using the subscriptions you already pay for and one shared set of rules and skills.
