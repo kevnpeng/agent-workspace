@@ -2,6 +2,7 @@
 
 - [PRD.md](PRD.md) says what the app does.
 - [DESIGN.md](DESIGN.md) says how it looks, with mocks in [docs/design](docs/design).
+- [TDD.md](TDD.md) says how it's built: the tech stack, file structure and main technical decisions.
 
 ## UI work
 
