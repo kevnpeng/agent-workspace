@@ -1,0 +1,14 @@
+# Instructions for coding agents
+
+- [PRD.md](PRD.md) says what the app does.
+- [DESIGN.md](DESIGN.md) says how it looks, with mocks in [docs/design](docs/design).
+
+## UI work
+
+Before you design or build a screen:
+
+1. Read `DESIGN.md` and look at the mocks it lists.
+2. Use its colours, type, spacing and radii. If you need a new one, add it to `DESIGN.md` in the same change.
+3. Treat the mocks as examples of the rules. Where `DESIGN.md` leaves something open, decide it in the implementation.
+
+If the code and `DESIGN.md` disagree, point it out and fix one of them. Don't quietly follow either.
