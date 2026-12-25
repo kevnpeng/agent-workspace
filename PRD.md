@@ -37,13 +37,6 @@ Developers on macOS who code with AI agents daily and use one or more of these s
 
 Speed and low resource use are core features. Design and implementation must account for CPU, threads, and memory from the start. The app should stay responsive while several agents run, and use almost no resources when idle.
 
-Starting targets, to revisit after the first prototype:
-
-- **Idle CPU:** under 1% of one core.
-- **Memory:** under 150 MB for the app itself, not counting the provider CLIs.
-- **Smoothness:** no frame over 16 ms while five agents stream and a 10,000-message session is open.
-- **Idle agents:** stop their processes, and resume them when the user comes back.
-
 ## Platform
 
 macOS 15 or later first. Keep the core portable so other operating systems can be added later.
@@ -53,10 +46,6 @@ macOS 15 or later first. Keep the core portable so other operating systems can b
 - Windows and Linux
 - Replacing a full IDE
 - Subagents across providers, such as Claude delegating to Codex
-
-## License
-
-Apache-2.0. Add the license file before the repository goes public.
 
 ## Key risk
 

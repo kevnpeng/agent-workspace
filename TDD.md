@@ -53,7 +53,6 @@ This is the planned layout. Only the documents and mocks exist today.
 agent-workspace/
 ├── AGENTS.md, CLAUDE.md         Instructions for coding agents
 ├── PRD.md, TDD.md, DESIGN.md
-├── LICENSE
 ├── Cargo.toml, Cargo.lock       Workspace and dependency versions
 ├── rust-toolchain.toml          Pinned Rust version
 ├── .github/workflows/           Checks on macOS and Windows
@@ -65,7 +64,7 @@ agent-workspace/
     │   │   ├── main.rs          Starts the app and connects the crates
     │   │   ├── theme.rs         Generated from DESIGN.md
     │   │   └── views/           Sessions, checkpoints, conversation, changes, change map, settings
-    │   └── benches/             Checks against the PRD's performance targets
+    │   └── benches/             Performance checks
     ├── agent-core/
     │   └── src/
     │       ├── session/         Session state, commands and events
@@ -137,7 +136,7 @@ SQLite holds projects, sessions, conversation events, checkpoints and settings, 
 
 ## Performance
 
-The PRD sets the targets. The design supports them this way:
+The PRD asks for an app that stays responsive with several agents running and uses almost nothing when idle. The design supports that this way:
 
 - **Main thread:** draws the interface and nothing else. Reading files, Git, parsing and storage all run elsewhere.
 - **Few threads:** a small fixed `tokio` pool for CLI output, one thread for SQLite writes, and a limit on Git commands running at once.
@@ -150,7 +149,7 @@ The PRD sets the targets. The design supports them this way:
 - **Adapters** replay recorded CLI sessions, so tests don't need a subscription or a network.
 - **The core** is tested without a window, using real temporary Git repositories.
 - **The interface** uses GPUI Kit's windowless tests.
-- **Performance** checks replay a 10,000-message session with five agents streaming, and compare the results with the PRD's targets.
+- **Performance** checks replay a long session with several agents streaming, and compare CPU, memory and frame times with earlier builds.
 
 ## Other operating systems
 
@@ -158,7 +157,7 @@ GPUI also runs on Windows and Linux, so the interface can move with the core. Co
 
 ## First step
 
-Build a small prototype before anything else: one window that replays the 10,000-message session with five agents streaming. We haven't run GPUI yet, and this shows whether it meets the targets. If it doesn't, keep `agent-core` and `providers`, and build the interface with Swift and AppKit.
+Build a small prototype before anything else: one window that replays a long session with several agents streaming. We haven't run GPUI yet, and this shows whether it stays smooth while streaming and quiet when idle. If it doesn't, keep `agent-core` and `providers`, and build the interface with Swift and AppKit.
 
 ## Open questions
 
