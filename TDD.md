@@ -14,7 +14,7 @@ flowchart TD
     providers --> claude["claude"]
     providers --> codex["codex app-server"]
     providers --> agy["agy acp"]
-    core --> data[("SQLite")]
+    core --> data[("SQLite and snapshots")]
     core --> git["git and gh"]
 ```
 
@@ -23,7 +23,7 @@ Arrows show messages at runtime. [Crate dependencies](#crates) are listed below.
 ## Main decisions
 
 1. **Run the official CLIs.** It's the one route that works for all three subscriptions. The user signs in through each CLI, and the app never reads or stores those credentials.
-2. **Keep the interface out of the core.** `agent-core` takes commands and sends events, and knows nothing about GPUI. It can be tested without a window, and the interface can be replaced.
+2. **Keep the interface out of the core.** `agent-core` takes commands and sends events, and knows nothing about GPUI. Both are plain data that can be saved or sent between processes. The core can be tested without a window, and the interface can be replaced.
 3. **Hide provider differences behind one interface.** Each adapter says what its CLI supports. The rest of the app checks those capabilities and never the provider's name.
 4. **Take our own file snapshots.** Claude's file rewind misses most shell command and subagent changes, and Codex's revert leaves files alone. Checkpoints can't rely on either.
 
@@ -43,7 +43,7 @@ Arrows show messages at runtime. [Crate dependencies](#crates) are listed below.
 | Pull requests and CI | GitHub's `gh` | Uses the sign-in the user already has |
 | File watching | `notify` | Notices changes to rules and skills without polling |
 
-GPUI hasn't reached 1.0, so its updates can break our code. Pin exact versions and upgrade on purpose.
+GPUI hasn't reached 1.0, so its updates can break our code. GPUI Kit requires one exact GPUI version, so the two are upgraded together, on purpose.
 
 ## File structure
 
@@ -55,22 +55,27 @@ agent-workspace/
 ├── PRD.md, TDD.md, DESIGN.md
 ├── Cargo.toml, Cargo.lock       Workspace and dependency versions
 ├── rust-toolchain.toml          Pinned Rust version
+├── clippy.toml                  Lint rules, including banned blocking calls
 ├── .github/workflows/           Checks on macOS and Windows
 ├── assets/                      Fonts and app icon
 ├── docs/design/                 Mocks
+├── specs/                       TLA+ model of sessions and checkpoints
+├── xtask/                       One command for all checks
 └── crates/
     ├── app/
     │   ├── src/
-    │   │   ├── main.rs          Starts the app and connects the crates
+    │   │   ├── main.rs          Starts the app, or the approval helper
     │   │   ├── theme.rs         Generated from DESIGN.md
     │   │   └── views/           Sessions, checkpoints, conversation, changes, change map, settings
     │   └── benches/             Performance checks
+    ├── session-model/
+    │   └── src/                 Session states, commands, events and the adapter interface
     ├── agent-core/
     │   └── src/
-    │       ├── session/         Session state, commands and events
-    │       ├── provider.rs      The interface every adapter implements
+    │       ├── session/         Runs sessions using the model
     │       ├── store/           SQLite
-    │       ├── git/             Worktrees, checkpoints, diffs and pull requests
+    │       ├── checkpoints/     Snapshots and restores
+    │       ├── git/             Worktrees, diffs and pull requests
     │       └── library/         Rules, skills and MCP servers: sync and import
     ├── providers/
     │   ├── src/
@@ -78,21 +83,23 @@ agent-workspace/
     │   │   ├── codex/
     │   │   └── antigravity/
     │   └── tests/fixtures/      Recorded CLI sessions
-    └── platform/
-        └── src/
-            └── macos/           Finding CLIs, stopping processes, opening editors, app folders
+    ├── platform/
+    │   └── src/
+    │       └── macos/           Finding CLIs, stopping processes, opening editors, app folders
+    └── e2e/                     Fake CLIs and end-to-end tests
 ```
 
 ### Crates
 
 | Crate | Depends on | PRD requirements |
 |---|---|---|
-| `app` | `agent-core`, `providers`, `platform` | 1, 2, and the interface for all the others |
-| `agent-core` | `platform` | 4 to 14 |
-| `providers` | `agent-core`, `platform` | 3, 4, 7, 8, 10, 14 |
+| `app` | `session-model`, `agent-core`, `providers`, `platform` | 1, 2, and the interface for all the others |
+| `session-model` | None of the others | The session rules behind 8, 10 and 12 |
+| `agent-core` | `session-model`, `platform` | 4 to 14 |
+| `providers` | `session-model`, `platform` | 3, 4, 7, 8, 10, 14 |
 | `platform` | None of the others | 2, and support for later operating systems |
 
-`app` passes the adapters to `agent-core` at startup, so `agent-core` never depends on `providers`.
+`app` passes the adapters to `agent-core` at startup, so `agent-core` and `providers` never depend on each other. `session-model` has no file, network or process code, so its rules can be tested on their own. `e2e` is only used for tests.
 
 ## How it works
 
@@ -102,20 +109,47 @@ This comes from each provider's documentation in December 2026. We haven't teste
 
 | | Claude | Codex | Antigravity |
 |---|---|---|---|
-| **Processes** | One per session | One shared by all sessions | One shared by all sessions |
-| **Approvals** | Calls our local MCP tool | Asks over the connection | Asks over the connection |
+| **Processes** | One per session | One shared by all sessions | One per session, with `--process-per-session` |
+| **Approvals** | Calls our [approval helper](#claude-approvals) | Asks over the connection | Asks over the connection |
 | **Resume** | By session ID | By thread ID | By session ID |
+| **Branch from an earlier turn** | No documented CLI option | Yes | Yes, but that part of the protocol is a draft |
 | **Subagent progress** | Messages carry the ID of the call that started them | Each subagent has its own thread | Not covered in its docs, to test |
 | **Usage left** | `/usage`, plus events near a limit | Can be read at any time | `/usage` |
 
-An agent's process stops after its session has been idle for a while, and resumes when the user returns. It never stops during a turn, a background task or an unanswered approval. This matters most for Claude, where every open session is a separate process. Ten of them averaged about 74 MB each on the development Mac.
+An agent's process stops after its session has been idle for a while, and resumes when the user returns. It never stops during a turn, a background task or an unanswered approval. If the user sends a message while a process is stopping, the app keeps it and delivers it after the restart.
+
+This matters most for Claude and Antigravity, where every open session has its own process. Ten Claude processes averaged about 74 MB each on the development Mac, using the memory figure from `top`. `ps` measures memory differently and shows about three times more. Antigravity hasn't been measured.
+
+Each adapter sets a minimum CLI version, because CLIs can update themselves. The app checks it at startup and asks the user to update if theirs is too old.
+
+### Claude approvals
+
+- Claude Code asks for approval by calling an MCP tool. It starts the app's own binary in a helper mode, and the helper passes the request to the running app over a private local socket.
+- By default, Claude Code gives up on an unanswered request after 30 minutes. The app turns that limit off and raises the overall limit of about 28 hours. If a request still expires, the app says so.
+- Claude's multiple-choice questions work differently. A hook pauses the turn, the app shows the question, and the session resumes with the answer.
+- Some MCP servers mark tools as needing the user directly. Claude Code always denies those here, even if the user approves, so the app has to explain why.
 
 ### Sessions and checkpoints
 
 - Each session gets its own Git worktree and branch.
-- When a session starts and after each turn, the app saves a snapshot of the worktree as a hidden Git ref, `refs/agent-workspace/checkpoints/<session>/<turn>`. A temporary index is used, so the user's staged files, branch and history don't change. A quick test confirmed this, and that restoring brings back staged, unstaged and new files exactly.
-- Before a restore, the app takes another snapshot, so the restore can be undone.
-- The agent's conversation only changes when the user sends the next message. Codex can branch from an earlier turn. For the others, the app starts a new session and gives it the conversation up to that point.
+- Snapshots go in a separate Git repository that the app owns, one per project, in its own data folder. Nothing appears in the project's history or gets pushed.
+- The app takes a snapshot when a session starts, when each turn ends, and when the user sends the next message. The last one catches changes from background tasks and the user's own edits.
+- Each snapshot also records the current commit, the branch and what was staged. Staged changes can't be recorded during a merge conflict, so the app only restores the files in that case.
+- Deleting a session deletes its snapshots.
+
+**Restoring**
+
+1. The agent and its background tasks must be stopped first. The app offers a button for this, because a dev server may never stop by itself.
+2. The app takes another snapshot, so the restore can be undone until the next message.
+3. It puts back every file from the checkpoint and removes files created since. Files ignored by Git aren't touched.
+4. It moves the branch back only if the agent's newer commits haven't been pushed. Otherwise the commits stay, and the restored files show up as uncommitted changes.
+5. It compares the files with the checkpoint again, and tells the user if something is still changing them.
+
+The agent's conversation only changes when the user sends the next message. Codex and Antigravity can branch from the restored turn. For Claude, the app starts a new session and gives it the conversation up to that point.
+
+**Repositories inside the project,** including submodules, get their own snapshots, because Git skips their contents. The app restores their files but not their Git history. It never deletes one that was created after the checkpoint, and tells the user it's still there.
+
+We tested snapshots and file restores in throwaway folders, including submodules and a folder without Git. Empty folders don't come back. With 20,000 files, the first snapshot took about 9 seconds and later ones under 0.1 seconds. The first one starts as soon as the session is created, and the first message waits for it.
 
 ### Rules, skills and MCP servers
 
@@ -132,28 +166,54 @@ MCP servers are kept in one list. Claude and Antigravity can receive it for each
 
 ### Storage
 
-SQLite holds projects, sessions, conversation events, checkpoints and settings, in `~/Library/Application Support`. Code stays in Git, and each CLI keeps its own history and credentials.
+SQLite holds projects, sessions, conversation events, checkpoint details and settings, in `~/Library/Application Support`. Snapshot repositories sit next to it. They hold a copy of every file Git doesn't ignore, so they can be about as large as the project. Code stays in Git, and each CLI keeps its own history and credentials.
 
 ## Performance
 
 The PRD asks for an app that stays responsive with several agents running and uses almost nothing when idle. The design supports that this way:
 
-- **Main thread:** draws the interface and nothing else. Reading files, Git, parsing and storage all run elsewhere.
-- **Few threads:** a small fixed `tokio` pool for CLI output, one thread for SQLite writes, and a limit on Git commands running at once.
-- **Streaming:** text from agents is grouped, so the screen updates at most once per frame. Queues have a size limit, so a fast agent can't fill memory.
+- **Streaming:** text from agents is grouped, so the screen updates at most once per frame. Queues have a size limit, so a fast agent can't fill memory. When one is full, text updates are merged, but approvals and turn endings are never dropped. A slow session can't hold up others on the same connection.
 - **Long sessions:** only visible rows are drawn, and older messages load from SQLite when needed.
-- **Idle:** no repeating timers or polling. The app redraws only when something changes.
+- **Idle:** the app redraws only when something changes. It has no repeating timers, except to check CI status while a pull request is visible and its checks are still running.
+
+### Threads
+
+| Thread | What it runs |
+|---|---|
+| Main | Input, interface state, layout and drawing |
+| macOS shared pool | GPUI's own background work. macOS decides its size. |
+| `tokio` workers, 2 | CLI input and output, and one task per session |
+| `tokio` blocking pool, up to 4 | Reading and hashing files |
+| SQLite, 1 for writing and 1 for reading | All database work |
+| File watcher, 1 | Receiving file changes |
+
+These sizes are starting points we haven't tested. Git runs as separate processes, with a limit on how many run at once. Every thread we create has a name, and a lint rule bans blocking calls in `app`.
 
 ## Testing
 
 - **Adapters** replay recorded CLI sessions, so tests don't need a subscription or a network.
 - **The core** is tested without a window, using real temporary Git repositories.
 - **The interface** uses GPUI Kit's windowless tests.
+- **End-to-end** tests run on every pull request. They drive the real app through GPUI Kit's `driver`, with real Git and SQLite, and fake CLIs that also check what the app sends. The `driver` stays out of public builds.
+- **Real CLIs** are tested on a schedule, on a Mac that's signed in, to catch format changes. This uses a subscription, so the tests stay small.
+- **Crashes** are tested by killing the app or a CLI during a turn, a snapshot and a restore.
 - **Performance** checks replay a long session with several agents streaming, and compare CPU, memory and frame times with earlier builds.
+
+One command, `cargo xtask check`, runs the formatting, lint, dependency and test checks, both locally and in CI.
+
+## Verification
+
+Sessions and checkpoints run at the same time, so their rules are easy to get wrong. One TLA+ model covers both, and is written before the code in `session-model`. It checks three rules:
+
+1. Restored files stay restored until the next message.
+2. The latest checkpoint matches the files at the moment the next message is sent.
+3. No message is lost while an idle process is stopping.
+
+The Rust code is then tested against the same rules with random sequences of events, using `proptest-state-machine`. A quick script found that an earlier version of this design broke all three rules, and that this version breaks none. That checks the design, not the code.
 
 ## Other operating systems
 
-GPUI also runs on Windows and Linux, so the interface can move with the core. Code for one operating system goes in `platform` only. Checks build on Windows from the start to catch mistakes early, although Windows isn't supported in v1.
+GPUI also runs on Windows and Linux, so the interface can move with the core. Code for one operating system goes in `platform` only. Checks build `session-model`, `agent-core` and `providers` on Windows from the start to catch mistakes early, although Windows isn't supported in v1. `platform` needs a small Windows stub for this.
 
 ## First step
 
@@ -163,7 +223,7 @@ Build a small prototype before anything else: one window that replays a long ses
 
 1. **Claude restore:** branching from an earlier message is documented only in the TypeScript and Python SDKs. Is a new session with the earlier conversation good enough, or is a small helper process worth it?
 2. **Pull requests:** is GitHub enough for v1? This design assumes so.
-3. **Folders without Git:** worktrees and checkpoints need a Git repository. Do we ask the user to create one, or turn those features off?
+3. **Folders without Git:** checkpoints work, but worktrees and pull requests need a Git repository. Do we ask the user to create one, or turn those features off?
 4. **ChatGPT sign-in:** do we start with Codex sign-in, or go straight to Sign in with ChatGPT, which OpenAI recommends?
 5. **Idle time:** how long should a session be idle before its process stops?
 6. **Release:** a signed and notarized download needs a paid Apple Developer account. Who holds it?
