@@ -2,7 +2,77 @@
 
 - [PRD.md](PRD.md) says what the app does.
 - [DESIGN.md](DESIGN.md) says how it looks, with mocks in [docs/design](docs/design).
-- [TDD.md](TDD.md) says how it's built: the tech stack, file structure and main technical decisions.
+- This file says how the code is built.
+
+## Stack
+
+A native macOS app. It runs each provider's official CLI as a child process and has no agent loop of its own.
+
+| Area | Choice |
+|---|---|
+| Language | Rust |
+| Interface | [GPUI](https://github.com/zed-industries/gpui), through [GPUI Kit](https://github.com/longbridge/gpui-kit) |
+| Async work | `tokio` |
+| Claude | `claude`, with `stream-json` input and output |
+| ChatGPT | `codex app-server` |
+| Gemini | `agy acp` |
+| Storage | SQLite, through `rusqlite` |
+| Git, pull requests and CI status | The user's own `git` and `gh` |
+
+## Crates
+
+| Crate | Holds | Can depend on |
+|---|---|---|
+| `app` | The interface, and startup | All the others |
+| `agent-core` | Sessions, storage, Git, rules and skills | `session-model`, `platform` |
+| `providers` | One adapter per CLI | `session-model`, `platform` |
+| `session-model` | Session states, commands and events, with no file, network or process code | None |
+| `platform` | Code for one operating system | None |
+
+## Rules checked by tools
+
+`cargo xtask check` runs every check, on your machine and in CI. There's no code yet, so add each check in the same pull request as the first code it applies to.
+
+| Rule | Check |
+|---|---|
+| No comments in code or config files, except a link to an external source | Custom check |
+| Illegal states don't compile. Each state is an enum variant holding only its own data, and fields that depend on each other are private. | The compiler, plus lints against catch-all matches on enums and structs with several bools |
+| Crates only depend on what the table above allows, and only `app` uses GPUI | Dependency check |
+| Only `providers` checks which provider it's dealing with. Other code asks what the adapter supports. | Custom check |
+| No file or module called `utils`, `helpers`, `common` or `misc`, and no source file over 400 lines | Custom check |
+| Every direct dependency is on an allowlist. Ask the user before adding one. | Dependency check |
+| Every numbered PRD requirement has an end-to-end test in a file named after it, such as `r12_checkpoints.rs`. Don't renumber the PRD. | Custom check |
+
+- Set shared lints to `forbid`. `deny` can be bypassed with `#[expect]`.
+- If a crate has its own `clippy.toml`, repeat the shared bans in it. It replaces the one at the root instead of adding to it.
+- When you add a rule, add its check in the same pull request. If no tool can check it, put it in the next section.
+
+## Rules that need judgement
+
+- The file tree and names explain the code. Someone should be able to find a feature without searching.
+- If code needs explaining, rename it or restructure it.
+- Turn outside data, such as CLI output, into our own types where it enters the app. Don't pass raw data further in.
+- Delete unused code, and don't build for needs we don't have yet.
+
+## Threads and memory
+
+- Nothing blocks the main thread. It only handles input, interface state and drawing.
+- Every thread we create has a name and one job.
+- Every queue has a size limit. When one is full, merge text updates, but never drop an approval or the end of a turn.
+- Load older messages from SQLite when they're needed. Don't keep whole conversations in memory.
+- Nothing polls or repeats when the app is idle. The one exception is CI status, while a pull request is on screen and its checks are running.
+- Stop an agent's process when its session is idle, but never during a turn, a background task or an unanswered approval.
+
+## Tests
+
+End-to-end tests drive the real app with real Git and SQLite, and fake CLIs. They use simulated time, so they give the same result on every run.
+
+These limits fail the pull request:
+
+- An idle app draws no frames.
+- The interface updates at most once per screen refresh, however fast text arrives.
+- A session with 10,000 messages builds as many rows as one with 100.
+- No agent processes are left once every session is idle.
 
 ## UI work
 
@@ -14,9 +84,9 @@ Before you design or build a screen:
 
 ## Keep the docs accurate
 
-If a change makes anything in `PRD.md`, `TDD.md` or `DESIGN.md` untrue, update that doc in the same pull request.
+If a change makes anything in `PRD.md`, `DESIGN.md` or this file untrue, update that doc in the same pull request.
 
 If the code and a doc already disagree, point it out. Don't quietly follow either.
 
-- **`PRD.md`:** fix the code. Ask the user before changing a requirement.
-- **`TDD.md` and `DESIGN.md`:** fix whichever is wrong, and say which one you changed and why.
+- **`PRD.md` and the rules in this file:** fix the code. Ask the user before changing a requirement or a rule.
+- **`DESIGN.md`, and the stack and crates in this file:** fix whichever is wrong, and say which one you changed and why.

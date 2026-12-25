@@ -14,7 +14,9 @@ A fast, open-source macOS workspace for coding with AI agents. It brings Claude,
 
 ## Target user
 
-Developers on macOS who code with AI agents daily and use one or more of these subscriptions.
+For now, the app's author, who codes with AI agents on macOS every day. It's a personal app, built so that anything about it can be changed without being bound by third-party apps.
+
+Later, other engineers. Once the author uses it every day and is happy with it, the project will open up for others to fork and turn into their own agent workspace. The principle stays the same: engineers no longer need to be bound by third-party apps to build software and products.
 
 ## Requirements
 
@@ -29,7 +31,7 @@ Developers on macOS who code with AI agents daily and use one or more of these s
 9. **Diff review:** Show changes per turn and per session, with inline comments to the agent and partial reverts.
 10. **Approvals:** Approve or deny agent actions in one interface, mapped to each provider's permission modes.
 11. **Isolated sessions:** Give each session its own git worktree, so parallel agents don't overwrite each other.
-12. **Checkpoints:** Go back to an earlier turn, including files changed by shell commands and subagents. The app takes its own snapshots, so this works the same for every provider. The conversation continues from the restored turn, and a restore can be undone until the next message.
+12. **Checkpoints:** Go back to an earlier turn, including files changed by shell commands and subagents. The app takes its own snapshots, so this works the same for every provider. The conversation continues from the restored turn, and a restore can be undone until the next message. Restoring never deletes a file it can't bring back.
 13. **Git flow:** Commit, push, open pull requests, and see CI status.
 14. **Usage display:** Show remaining limits per subscription and context used per session.
 
