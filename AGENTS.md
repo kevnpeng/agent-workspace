@@ -12,4 +12,11 @@ Before you design or build a screen:
 2. Use its colours, type, spacing and radii. If you need a new one, add it to `DESIGN.md` in the same change.
 3. Treat the mocks as examples of the rules. Where `DESIGN.md` leaves something open, decide it in the implementation.
 
-If the code and `DESIGN.md` disagree, point it out and fix one of them. Don't quietly follow either.
+## Keep the docs accurate
+
+If a change makes anything in `PRD.md`, `TDD.md` or `DESIGN.md` untrue, update that doc in the same pull request.
+
+If the code and a doc already disagree, point it out. Don't quietly follow either.
+
+- **`PRD.md`:** fix the code. Ask the user before changing a requirement.
+- **`TDD.md` and `DESIGN.md`:** fix whichever is wrong, and say which one you changed and why.
