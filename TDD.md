@@ -55,7 +55,6 @@ agent-workspace/
 ├── PRD.md, TDD.md, DESIGN.md
 ├── Cargo.toml, Cargo.lock       Workspace and dependency versions
 ├── rust-toolchain.toml          Pinned Rust version
-├── clippy.toml                  Lint rules, including banned blocking calls
 ├── .github/workflows/           Checks on macOS and Windows
 ├── assets/                      Fonts and app icon
 ├── docs/design/                 Mocks
@@ -63,11 +62,11 @@ agent-workspace/
 ├── xtask/                       One command for all checks
 └── crates/
     ├── app/
-    │   ├── src/
-    │   │   ├── main.rs          Starts the app, or the approval helper
-    │   │   ├── theme.rs         Generated from DESIGN.md
-    │   │   └── views/           Sessions, checkpoints, conversation, changes, change map, settings
-    │   └── benches/             Performance checks
+    │   ├── clippy.toml          Bans blocking calls in this crate only
+    │   └── src/
+    │       ├── main.rs          Starts the app, or the approval helper
+    │       ├── theme.rs         Generated from DESIGN.md
+    │       └── views/           Sessions, checkpoints, conversation, changes, change map, settings
     ├── session-model/
     │   └── src/                 Session states, commands, events and the adapter interface
     ├── agent-core/
@@ -86,7 +85,8 @@ agent-workspace/
     ├── platform/
     │   └── src/
     │       └── macos/           Finding CLIs, stopping processes, opening editors, app folders
-    └── e2e/                     Fake CLIs and end-to-end tests
+    ├── e2e/                     Fake CLIs and end-to-end tests
+    └── benchmarks/              Performance checks
 ```
 
 ### Crates
@@ -99,7 +99,7 @@ agent-workspace/
 | `providers` | `session-model`, `platform` | 3, 4, 7, 8, 10, 14 |
 | `platform` | None of the others | 2, and support for later operating systems |
 
-`app` passes the adapters to `agent-core` at startup, so `agent-core` and `providers` never depend on each other. `session-model` has no file, network or process code, so its rules can be tested on their own. `e2e` is only used for tests.
+`app` passes the adapters to `agent-core` at startup, so `agent-core` and `providers` never depend on each other. `session-model` has no file, network or process code, so its rules can be tested on their own. `e2e` and `benchmarks` are only used for testing. Benchmarks run on their own, because building them with the other crates turns on GPUI's test features, which GPUI says benchmarks must avoid.
 
 ## How it works
 
@@ -133,6 +133,8 @@ Each adapter sets a minimum CLI version, because CLIs can update themselves. The
 
 - Each session gets its own Git worktree and branch.
 - Snapshots go in a separate Git repository that the app owns, one per project, in its own data folder. Nothing appears in the project's history or gets pushed.
+- The snapshot repository starts as a local clone of the project, with a copy of the worktree's index, so Git only reads files that changed. Before a new session's first snapshot, the app fetches any new commits from the project.
+- Some files are stored differently from how they look on disk, such as Git LFS files and converted line endings. The app reads those again, which takes longer, so a snapshot always holds the exact contents.
 - The app takes a snapshot when a session starts, when each turn ends, and when the user sends the next message. The last one catches changes from background tasks and the user's own edits.
 - Each snapshot also records the current commit, the branch and what was staged. Staged changes can't be recorded during a merge conflict, so the app only restores the files in that case.
 - Deleting a session deletes its snapshots.
@@ -149,7 +151,7 @@ The agent's conversation only changes when the user sends the next message. Code
 
 **Repositories inside the project,** including submodules, get their own snapshots, because Git skips their contents. The app restores their files but not their Git history. It never deletes one that was created after the checkpoint, and tells the user it's still there.
 
-We tested snapshots and file restores in throwaway folders, including submodules and a folder without Git. Empty folders don't come back. With 20,000 files, the first snapshot took about 9 seconds and later ones under 0.1 seconds. The first one starts as soon as the session is created, and the first message waits for it.
+We tested snapshots and file restores in throwaway folders, including submodules and a folder without Git. Empty folders don't come back. With 20,000 files, each snapshot took about 0.1 seconds, including the first. A folder without Git has nothing to start from, so its first snapshot takes about 10 seconds. The first message waits for the first snapshot.
 
 ### Rules, skills and MCP servers
 
@@ -166,7 +168,7 @@ MCP servers are kept in one list. Claude and Antigravity can receive it for each
 
 ### Storage
 
-SQLite holds projects, sessions, conversation events, checkpoint details and settings, in `~/Library/Application Support`. Snapshot repositories sit next to it. They hold a copy of every file Git doesn't ignore, so they can be about as large as the project. Code stays in Git, and each CLI keeps its own history and credentials.
+SQLite holds projects, sessions, conversation events, checkpoint details and settings, in `~/Library/Application Support`. Snapshot repositories sit next to it. On the same disk, they share the project's Git data at first and grow as files change. For a folder without Git, they hold a full copy of its files. Code stays in Git, and each CLI keeps its own history and credentials.
 
 ## Performance
 
@@ -174,7 +176,7 @@ The PRD asks for an app that stays responsive with several agents running and us
 
 - **Streaming:** text from agents is grouped, so the screen updates at most once per frame. Queues have a size limit, so a fast agent can't fill memory. When one is full, text updates are merged, but approvals and turn endings are never dropped. A slow session can't hold up others on the same connection.
 - **Long sessions:** only visible rows are drawn, and older messages load from SQLite when needed.
-- **Idle:** the app redraws only when something changes. It has no repeating timers, except to check CI status while a pull request is visible and its checks are still running.
+- **Idle:** the app redraws only when something changes. It has no repeating timers, except to check CI status while a pull request is visible and its checks are still running. GPUI Kit's text cursor blinks forever by default, so the app sets it to stop after a short delay.
 
 ### Threads
 
@@ -187,7 +189,7 @@ The PRD asks for an app that stays responsive with several agents running and us
 | SQLite, 1 for writing and 1 for reading | All database work |
 | File watcher, 1 | Receiving file changes |
 
-These sizes are starting points we haven't tested. Git runs as separate processes, with a limit on how many run at once. Every thread we create has a name, and a lint rule bans blocking calls in `app`.
+These sizes are starting points we haven't tested. Git runs as separate processes, with a limit on how many run at once. Every thread we create has a name, and a lint rule bans direct blocking calls in `app`.
 
 ## Testing
 
@@ -197,9 +199,25 @@ These sizes are starting points we haven't tested. Git runs as separate processe
 - **End-to-end** tests run on every pull request. They drive the real app through GPUI Kit's `driver`, with real Git and SQLite, and fake CLIs that also check what the app sends. The `driver` stays out of public builds.
 - **Real CLIs** are tested on a schedule, on a Mac that's signed in, to catch format changes. This uses a subscription, so the tests stay small.
 - **Crashes** are tested by killing the app or a CLI during a turn, a snapshot and a restore.
-- **Performance** checks replay a long session with several agents streaming, and compare CPU, memory and frame times with earlier builds.
+- **Performance** checks replay a long session with several agents streaming, and compare the results with a baseline saved from the prototype. Comparing only with the last build would let small slowdowns add up.
 
-One command, `cargo xtask check`, runs the formatting, lint, dependency and test checks, both locally and in CI.
+### Counted limits
+
+These give the same result on every run, so breaking one fails the pull request. There are no time or memory targets yet.
+
+- **Idle:** no frames are drawn.
+- **Streaming:** the interface updates at most once per screen refresh, however many events arrive.
+- **Long sessions:** a session with 10,000 messages builds as many rows as one with 100.
+- **Queues:** none goes over its size limit, and approvals and turn endings all arrive, in order.
+- **Database:** the main queries use an index, with no full scans or extra sorting.
+- **Snapshots:** the number of Git commands doesn't grow with the number of files. Each repository inside the project adds a fixed number.
+- **Processes:** none are left once every session has been idle for long enough. A session with a running turn, a background task or an unanswered approval isn't idle.
+
+Tests use simulated time. Text is grouped on GPUI's clock and idle agents are timed on `tokio`'s, because tests can control both.
+
+### One command
+
+`cargo xtask check` runs the formatting, lint, dependency and test checks, both locally and in CI.
 
 ## Verification
 
