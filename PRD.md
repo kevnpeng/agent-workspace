@@ -41,6 +41,10 @@ Speed and low resource use are core features. Design and implementation must acc
 
 macOS first. Keep the core portable so other operating systems can be added later.
 
+## License
+
+[Apache-2.0](LICENSE).
+
 ## Out of scope for v1
 
 - Windows and Linux
