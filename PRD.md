@@ -14,7 +14,9 @@ A fast, open-source macOS workspace for coding with AI agents. It brings Claude,
 
 ## Target user
 
-The app's author, who codes with AI agents on macOS every day. This is a personal app, built so that anything about it can be changed without being bound by third-party apps.
+For now, the app's author, who codes with AI agents on macOS every day. It's a personal app, built so that anything about it can be changed without being bound by third-party apps.
+
+Later, other engineers. Once the author uses it every day and is happy with it, the project will open up for others to fork and turn into their own agent workspace. The principle stays the same: engineers no longer need to be bound by third-party apps to build software and products.
 
 ## Requirements
 
