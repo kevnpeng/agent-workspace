@@ -159,8 +159,8 @@ One set of files is the source, and the app links or copies it to where each CLI
 
 | | Source | Claude | Codex | Antigravity |
 |---|---|---|---|---|
-| **Rules** | `~/.agents/AGENTS.md` | `~/.claude/CLAUDE.md` | `~/.codex/AGENTS.md` | `~/.gemini/AGENTS.md` |
-| **Skills** | `~/.agents/skills/` | `~/.claude/skills/` | Reads the source | Reads the source |
+| **Rules** | `~/.marimba/AGENTS.md` | `~/.claude/CLAUDE.md` | `~/.codex/AGENTS.md` | `~/.gemini/AGENTS.md` |
+| **Skills** | `~/.marimba/skills/` | `~/.claude/skills/` | Reads the source | Reads the source |
 
 The app never overwrites a file it didn't create. It shows the difference and offers to import it.
 
@@ -197,7 +197,6 @@ These sizes are starting points we haven't tested. Git runs as separate processe
 - **The core** is tested without a window, using real temporary Git repositories.
 - **The interface** uses GPUI Kit's windowless tests.
 - **End-to-end** tests run on every pull request. They drive the real app through GPUI Kit's `driver`, with real Git and SQLite, and fake CLIs that also check what the app sends. The `driver` stays out of public builds.
-- **Real CLIs** are tested on a schedule, on a Mac that's signed in, to catch format changes. This uses a subscription, so the tests stay small.
 - **Crashes** are tested by killing the app or a CLI during a turn, a snapshot and a restore.
 - **Performance** checks replay a long session with several agents streaming, and compare the results with a baseline saved from the prototype. Comparing only with the last build would let small slowdowns add up.
 
@@ -218,30 +217,3 @@ Tests use simulated time. Text is grouped on GPUI's clock and idle agents are ti
 ### One command
 
 `cargo xtask check` runs the formatting, lint, dependency and test checks, both locally and in CI.
-
-## Verification
-
-Sessions and checkpoints run at the same time, so their rules are easy to get wrong. One TLA+ model covers both, and is written before the code in `session-model`. It checks three rules:
-
-1. Restored files stay restored until the next message.
-2. The latest checkpoint matches the files at the moment the next message is sent.
-3. No message is lost while an idle process is stopping.
-
-The Rust code is then tested against the same rules with random sequences of events, using `proptest-state-machine`. A quick script found that an earlier version of this design broke all three rules, and that this version breaks none. That checks the design, not the code.
-
-## Other operating systems
-
-GPUI also runs on Windows and Linux, so the interface can move with the core. Code for one operating system goes in `platform` only. Checks build `session-model`, `agent-core` and `providers` on Windows from the start to catch mistakes early, although Windows isn't supported in v1. `platform` needs a small Windows stub for this.
-
-## First step
-
-Build a small prototype before anything else: one window that replays a long session with several agents streaming. We haven't run GPUI yet, and this shows whether it stays smooth while streaming and quiet when idle. If it doesn't, keep `agent-core` and `providers`, and build the interface with Swift and AppKit.
-
-## Open questions
-
-1. **Claude restore:** branching from an earlier message is documented only in the TypeScript and Python SDKs. Is a new session with the earlier conversation good enough, or is a small helper process worth it?
-2. **Pull requests:** is GitHub enough for v1? This design assumes so.
-3. **Folders without Git:** checkpoints work, but worktrees and pull requests need a Git repository. Do we ask the user to create one, or turn those features off?
-4. **ChatGPT sign-in:** do we start with Codex sign-in, or go straight to Sign in with ChatGPT, which OpenAI recommends?
-5. **Idle time:** how long should a session be idle before its process stops?
-6. **Release:** a signed and notarized download needs a paid Apple Developer account. Who holds it?
