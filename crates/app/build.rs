@@ -34,6 +34,11 @@ fn constants(design: &str) -> String {
 
 fn constant(value: &str) -> Option<String> {
     if let Some(colour) = value.strip_prefix('#') {
+        assert_eq!(
+            colour.len(),
+            6,
+            "DESIGN.md has a colour that isn't #rrggbb: {value}"
+        );
         let hex = u32::from_str_radix(colour, 16).expect("colours are hexadecimal");
         let [_, red, green, blue] = hex.to_be_bytes().map(|part| f32::from(part) / 255.);
         Some(format!(
