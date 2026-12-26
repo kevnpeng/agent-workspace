@@ -80,6 +80,15 @@ mod tests {
                 vec![2],
             ),
             (Syntax::Toml, "a = \"\" # b", vec![1]),
+            (
+                Syntax::Yaml,
+                "a: b # c\nd: 'e # f'\ng: h#i\n# j",
+                vec![1, 4],
+            ),
+            (Syntax::Yaml, "a: don't # b", vec![1]),
+            (Syntax::Yaml, "a: \"\\\"\" # b", vec![1]),
+            (Syntax::Yaml, "a: 'b''s # c' # d", vec![1]),
+            (Syntax::Yaml, "a: [\"b # c\"]", vec![]),
             (Syntax::Gitignore, "# a\nb # c\n", vec![1]),
         ] {
             assert_eq!(lines_with_comments(syntax, source), expected, "{source}");

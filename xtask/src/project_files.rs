@@ -8,6 +8,7 @@ use std::{
 pub enum Syntax {
     Rust,
     Toml,
+    Yaml,
     Gitignore,
 }
 
@@ -27,6 +28,7 @@ pub fn kind(path: &Path) -> FileKind {
     match path.extension().and_then(OsStr::to_str) {
         Some("rs") => FileKind::Code(Syntax::Rust),
         Some("toml") => FileKind::Code(Syntax::Toml),
+        Some("yml" | "yaml") => FileKind::Code(Syntax::Yaml),
         Some("md" | "png") => FileKind::NotCode,
         Some(_) | None => FileKind::Unknown,
     }
@@ -63,6 +65,7 @@ mod tests {
         for (path, expected) in [
             ("xtask/src/main.rs", FileKind::Code(Syntax::Rust)),
             ("Cargo.toml", FileKind::Code(Syntax::Toml)),
+            (".github/workflows/check.yml", FileKind::Code(Syntax::Yaml)),
             (".gitignore", FileKind::Code(Syntax::Gitignore)),
             ("Cargo.lock", FileKind::NotCode),
             ("AGENTS.md", FileKind::NotCode),
