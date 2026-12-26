@@ -205,7 +205,9 @@ impl Render for Conversation {
             self.rows.clone(),
             cx.processor(|conversation, index, _, _| match &conversation.stage {
                 Stage::Unstarted => div().into_any_element(),
-                Stage::Started { session, .. } => rows::row(session, index),
+                Stage::Started { session, .. } => {
+                    rows::row(session, conversation.provider.name(), index)
+                }
             }),
         );
         div()

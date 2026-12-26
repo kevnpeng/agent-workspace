@@ -15,6 +15,7 @@ pub enum Event {
         id: Arc<str>,
         result: StepResult,
     },
+    MemoryChanged(MemoryChange),
     TurnEnded {
         started_by: StartedBy,
         outcome: Result<(), Arc<str>>,
@@ -22,6 +23,12 @@ pub enum Event {
     SessionEnded {
         reason: Arc<str>,
     },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemoryChange {
+    Cleared,
+    Compacted,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

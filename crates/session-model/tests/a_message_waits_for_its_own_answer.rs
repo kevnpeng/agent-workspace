@@ -119,6 +119,7 @@ fn requests(session: &Session) -> Vec<&str> {
             | Entry::Reply(_)
             | Entry::Look(_)
             | Entry::Step(_)
+            | Entry::MemoryChange(_)
             | Entry::Failure(_) => None,
         })
         .collect()

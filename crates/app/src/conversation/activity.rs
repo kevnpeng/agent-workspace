@@ -1,6 +1,6 @@
 use crate::theme::{self, TypographyExt};
 use gpui_kit::{Div, ParentElement, Pixels, SharedString, Styled, base::TestTextExt, div, px};
-use session_model::{ChangeKind, FileChange, Look, Step, Work};
+use session_model::{ChangeKind, FileChange, Look, MemoryChange, Step, Work};
 
 const VERB_WIDTH: Pixels = px(74.);
 
@@ -74,6 +74,20 @@ pub fn step(step: &Step) -> Div {
             Outcome::Word("stopped".into()),
         ),
     }
+}
+
+pub fn memory_change(change: MemoryChange, agent_name: &str) -> Div {
+    let (verb, consequence) = match change {
+        MemoryChange::Cleared => (
+            "Cleared",
+            format!("{agent_name} doesn't remember anything above this line"),
+        ),
+        MemoryChange::Compacted => (
+            "Compacted",
+            format!("{agent_name} now works from a summary of what's above this line"),
+        ),
+    };
+    line(verb, words(consequence), Outcome::Unremarkable)
 }
 
 pub fn labelled(label: &'static str) -> Div {

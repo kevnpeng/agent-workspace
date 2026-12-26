@@ -63,9 +63,10 @@ impl Session {
             }
             Event::Writing(text) => self.write(text),
             Event::Replied(text) => self.reply(text),
-            Event::Failed(reason) => self.fail(reason),
+            Event::Failed(reason) => self.settle_and_push(Entry::Failure(reason)),
             Event::StepStarted { id, action } => self.start_step(id, action),
             Event::StepEnded { id, result } => self.end_step(&id, result),
+            Event::MemoryChanged(change) => self.settle_and_push(Entry::MemoryChange(change)),
             Event::TurnEnded {
                 started_by,
                 outcome,
@@ -116,12 +117,6 @@ impl Session {
         }
     }
 
-    fn fail(&mut self, reason: Arc<str>) -> usize {
-        let settled = self.settle();
-        self.push(Entry::Failure(reason));
-        settled
-    }
-
     fn start_step(&mut self, id: Arc<str>, action: Action) -> usize {
         let settled = self.settle();
         let entry = match action {
@@ -155,7 +150,7 @@ impl Session {
     fn end_turn(&mut self, started_by: StartedBy, outcome: Result<(), Arc<str>>) -> usize {
         let first_changed = match outcome {
             Ok(()) => self.settle(),
-            Err(reason) => self.fail(reason),
+            Err(reason) => self.settle_and_push(Entry::Failure(reason)),
         };
         let still_unanswered = self.status == Status::Answering && started_by == StartedBy::Agent;
         if !still_unanswered {
@@ -177,7 +172,11 @@ impl Session {
         match &mut self.entries[index] {
             Entry::Look(look) => look.end(&result),
             Entry::Step(step) => step.end(result),
-            Entry::Request { .. } | Entry::Writing(_) | Entry::Reply(_) | Entry::Failure(_) => {
+            Entry::Request { .. }
+            | Entry::Writing(_)
+            | Entry::Reply(_)
+            | Entry::MemoryChange(_)
+            | Entry::Failure(_) => {
                 unreachable!("only a step or a look is recorded as running")
             }
         }
@@ -193,6 +192,12 @@ impl Session {
         } else {
             self.entries.len()
         }
+    }
+
+    fn settle_and_push(&mut self, entry: Entry) -> usize {
+        let settled = self.settle();
+        self.push(entry);
+        settled
     }
 
     fn push(&mut self, entry: Entry) -> usize {

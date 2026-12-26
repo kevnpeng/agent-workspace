@@ -12,6 +12,7 @@ pub enum Message {
     User(User),
     StreamEvent(Partial),
     Result(TurnResult),
+    ConversationReset,
     #[serde(other)]
     Other,
 }
@@ -26,6 +27,7 @@ pub enum System {
         prevent_continuation: bool,
     },
     TaskNotification(BackgroundEnd),
+    CompactBoundary,
     #[serde(other)]
     Other,
 }

@@ -1,6 +1,6 @@
 use session_model::{
-    Action, ChangeKind, Entry, Event, FileChange, Session, StartedBy, Step, StepResult, Target,
-    Work,
+    Action, ChangeKind, Entry, Event, FileChange, MemoryChange, Session, StartedBy, Step,
+    StepResult, Target, Work,
 };
 
 #[test]
@@ -90,6 +90,36 @@ fn reads_and_searches_in_a_row_share_an_entry() {
     };
     assert!(!finished.is_running());
     assert!(next.is_running());
+}
+
+#[test]
+fn a_memory_change_separates_what_came_before_it() {
+    let compacted = Event::MemoryChanged(MemoryChange::Compacted);
+    let mut session = Session::start("one".into());
+    session.apply(started("a", read("deliver.ts")));
+    session.apply(ended("a", StepResult::Done));
+    assert_eq!(session.apply(compacted), 2..3);
+    session.apply(started("b", read("backoff.ts")));
+    session.apply(writing("Half a rep"));
+    let cleared = Event::MemoryChanged(MemoryChange::Cleared);
+    assert_eq!(session.apply(cleared), 4..6);
+
+    let [
+        _,
+        Entry::Look(before),
+        compacted,
+        Entry::Look(after),
+        text,
+        cleared,
+    ] = session.entries()
+    else {
+        panic!("{:?}", session.entries());
+    };
+    assert_eq!(before.files(), ["deliver.ts".into()]);
+    assert_eq!(*compacted, Entry::MemoryChange(MemoryChange::Compacted));
+    assert_eq!(after.files(), ["backoff.ts".into()]);
+    assert_eq!(*text, Entry::Reply("Half a rep".into()));
+    assert_eq!(*cleared, Entry::MemoryChange(MemoryChange::Cleared));
 }
 
 #[test]

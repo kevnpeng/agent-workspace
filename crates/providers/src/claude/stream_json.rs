@@ -7,7 +7,7 @@ use super::{
     tools::{self, ProjectFolder},
 };
 use serde::Serialize;
-use session_model::{Event, StartedBy, StepResult};
+use session_model::{Event, MemoryChange, StartedBy, StepResult};
 
 pub struct Reader {
     folder: ProjectFolder,
@@ -62,6 +62,7 @@ impl Reader {
             Ok(Message::User(user)) => user.into_events(&self.folder),
             Ok(Message::StreamEvent(partial)) => partial.into_event().into_iter().collect(),
             Ok(Message::Result(result)) => vec![result.event()],
+            Ok(Message::ConversationReset) => vec![Event::MemoryChanged(MemoryChange::Cleared)],
             Ok(Message::Other) => Vec::new(),
             Err(_) => what_was_lost(line).into_iter().collect(),
         }
@@ -89,6 +90,7 @@ impl System {
                 prevent_continuation: true,
             } => Some(Event::Failed(without_the_request(&content).into())),
             Self::TaskNotification(end) => end.into_event(),
+            Self::CompactBoundary => Some(Event::MemoryChanged(MemoryChange::Compacted)),
             Self::Informational { .. } | Self::Other => None,
         }
     }

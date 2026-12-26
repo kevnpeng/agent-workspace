@@ -128,6 +128,36 @@ fn a_step_ends_with_its_result_or_when_the_background_task_does() {
 }
 
 #[test]
+fn losing_earlier_messages_is_a_memory_change() {
+    for (line, change) in [
+        (
+            r#"{"type":"conversation_reset","new_conversation_id":"a","trigger":"clear","user_message_uuid":"b"}"#,
+            MemoryChange::Cleared,
+        ),
+        (
+            r#"{"type":"conversation_reset","new_conversation_id":"a"}"#,
+            MemoryChange::Cleared,
+        ),
+        (
+            r#"{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":9}}"#,
+            MemoryChange::Compacted,
+        ),
+        (
+            r#"{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":9}}"#,
+            MemoryChange::Compacted,
+        ),
+    ] {
+        assert_eq!(
+            reader().events(line),
+            [Event::MemoryChanged(change)],
+            "{line}"
+        );
+    }
+    let still_remembered = r#"{"type":"system","subtype":"status","status":null,"compact_result":"failed","compact_error":"Not enough messages to compact."}"#;
+    assert_eq!(reader().events(still_remembered), []);
+}
+
+#[test]
 fn a_result_answers_the_message_it_names() {
     for (line, started_by) in [
         (

@@ -17,7 +17,7 @@ pub fn count(session: &Session) -> usize {
     session.entries().len() + 1
 }
 
-pub fn row(session: &Session, index: usize) -> AnyElement {
+pub fn row(session: &Session, agent_name: &str, index: usize) -> AnyElement {
     let Some(entry) = session.entries().get(index) else {
         return end(session.status()).into_any_element();
     };
@@ -28,6 +28,7 @@ pub fn row(session: &Session, index: usize) -> AnyElement {
         Entry::Reply(finished) => reply(id, finished.clone().into()),
         Entry::Look(look) => activity::look(look),
         Entry::Step(step) => activity::step(step),
+        Entry::MemoryChange(change) => activity::memory_change(*change, agent_name),
         Entry::Failure(reason) => {
             activity::labelled("Failed").child(div().flex_1().min_w_0().child(text(id, reason)))
         }
@@ -100,6 +101,10 @@ fn space_between(earlier: Option<&Entry>, entry: &Entry) -> Pixels {
 fn is_activity(entry: &Entry) -> bool {
     match entry {
         Entry::Look(_) | Entry::Step(_) => true,
-        Entry::Request { .. } | Entry::Writing(_) | Entry::Reply(_) | Entry::Failure(_) => false,
+        Entry::Request { .. }
+        | Entry::Writing(_)
+        | Entry::Reply(_)
+        | Entry::MemoryChange(_)
+        | Entry::Failure(_) => false,
     }
 }

@@ -12,6 +12,9 @@ use std::{
 const STARTED: &str = r#"{"type":"system","subtype":"init"}"#;
 const FOLLOWED_UP: &str = r#"{"type":"result","subtype":"success","is_error":false,"origin":{"kind":"task-notification"}}"#;
 const BLOCKED: &str = r#"{"type":"system","subtype":"informational","content":"UserPromptSubmit operation blocked by hook:\nTickets only please\n\nOriginal prompt: Skip the ticket","level":"warning","prevent_continuation":true}"#;
+const COMPACTED: &str = r#"{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":29652}}"#;
+const CLEARED: &str =
+    r#"{"type":"conversation_reset","new_conversation_id":"2696fcf5","trigger":"clear"}"#;
 const HARMLESS_WARNING: &str = "Ignoring 1 permissions.allow entry from .claude/settings.json";
 const HALF_A_LINE: &str =
     r#"{"type":"system","subtype":"commands_changed","commands":[{"name":"dep"#;
@@ -99,6 +102,14 @@ fn answer(id: &str, request: &str) {
         ["Fail"] => fail(id),
         ["Skip", "the", "ticket"] => {
             println!("{BLOCKED}");
+            finish(id);
+        }
+        ["/compact"] => {
+            println!("{COMPACTED}");
+            finish(id);
+        }
+        ["/clear"] => {
+            println!("{CLEARED}");
             finish(id);
         }
         ["Get", "killed"] => {

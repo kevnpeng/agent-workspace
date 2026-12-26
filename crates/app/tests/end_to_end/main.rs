@@ -1,4 +1,5 @@
 mod a_failure_says_what_went_wrong;
+mod a_line_shows_where_the_agents_memory_starts;
 mod a_long_conversation_draws_no_more_rows;
 mod a_message_gets_a_reply;
 mod driver;

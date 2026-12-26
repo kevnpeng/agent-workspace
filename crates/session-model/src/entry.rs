@@ -1,4 +1,7 @@
-use crate::step::{Step, StepResult, Target};
+use crate::{
+    event::MemoryChange,
+    step::{Step, StepResult, Target},
+};
 use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -8,6 +11,7 @@ pub enum Entry {
     Reply(Arc<str>),
     Look(Look),
     Step(Step),
+    MemoryChange(MemoryChange),
     Failure(Arc<str>),
 }
 
