@@ -22,5 +22,6 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: target
-          key: ${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          key: ${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ github.event_name == 'pull_request' && format('{0}-{1}-', runner.os, hashFiles('rust-toolchain.toml')) || '' }}
       - run: cargo xtask check
