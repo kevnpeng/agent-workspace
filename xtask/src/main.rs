@@ -32,6 +32,7 @@ fn check() -> bool {
         ("source rules", source_rules::check()),
         ("dependencies", dependencies::check()),
         ("formatting", cargo(&["fmt", "--all", "--check"])),
+        ("build", cargo(&["check", "--workspace", "--locked"])),
         (
             "lints",
             cargo(&[
