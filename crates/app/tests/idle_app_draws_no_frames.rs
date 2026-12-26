@@ -1,4 +1,4 @@
-use gpui_kit::{AnyWindowHandle, AppContext, TestAppContext};
+use gpui_kit::{TestAppContext, VisualTestContext};
 use std::time::Duration;
 
 const FRAME: Duration = Duration::from_millis(100);
@@ -8,30 +8,27 @@ const FRAMES_PER_MINUTE: u32 = 600;
 fn an_idle_app_draws_no_frames(cx: &mut TestAppContext) {
     cx.update(app::start);
     cx.run_until_parked();
-    let window = cx.windows()[0];
-    run_for_a_minute(window, cx);
+    let window = *cx.windows().first().expect("the app opened no window");
+    let cx = &mut VisualTestContext::from_window(window, cx);
+    let drawn_at_startup = frames_drawn(cx);
+    assert!(drawn_at_startup > 0, "the window never drew");
 
-    let settled = frames_drawn(window, cx);
-    assert!(settled > 0, "the window never appeared");
-    run_for_a_minute(window, cx);
-    assert_eq!(frames_drawn(window, cx), settled);
-}
-
-fn run_for_a_minute(window: AnyWindowHandle, cx: &mut TestAppContext) {
     for _ in 0..FRAMES_PER_MINUTE {
         cx.executor().advance_clock(FRAME);
-        cx.run_until_parked();
-        cx.update_window(window, |_, window, cx| window.simulate_next_frame(cx))
-            .expect("the window is open");
+        cx.update(|window, cx| window.simulate_next_frame(cx));
     }
+    assert_eq!(
+        frames_drawn(cx) - drawn_at_startup,
+        0,
+        "the app drew frames during an idle minute"
+    );
 }
 
-fn frames_drawn(window: AnyWindowHandle, cx: &mut TestAppContext) -> u64 {
-    cx.update_window(window, |_, window, _| {
+fn frames_drawn(cx: &mut VisualTestContext) -> u64 {
+    cx.update(|window, _| {
         window
             .frame_duration_snapshot()
             .draw_duration_histogram
             .len()
     })
-    .expect("the window is open")
 }
