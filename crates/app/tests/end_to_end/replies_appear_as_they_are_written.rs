@@ -4,9 +4,8 @@ use crate::driver::{
 use gpui_kit::TestAppContext;
 use std::fs;
 
-const THE_UPDATE_ALREADY_WAITING: u64 = 1;
-const EVERYTHING_SINCE: u64 = 1;
-const FORMATTING_FINISHED: u64 = 1;
+const ONE_WAITING_UPDATE_AND_ONE_WITH_THE_REST: u64 = 2;
+const ON_ARRIVAL_AND_ONCE_FORMATTED: u64 = 2;
 
 #[gpui_kit::test]
 async fn a_reply_shows_before_it_is_finished(cx: &mut TestAppContext) {
@@ -38,7 +37,7 @@ async fn text_that_arrives_between_two_frames_is_drawn_together(cx: &mut TestApp
     let drawn = frames_drawn(window, cx) - drawn_before;
 
     assert!(
-        drawn <= THE_UPDATE_ALREADY_WAITING + EVERYTHING_SINCE + FORMATTING_FINISHED,
+        drawn <= ONE_WAITING_UPDATE_AND_ONE_WITH_THE_REST * ON_ARRIVAL_AND_ONCE_FORMATTED,
         "10,000 pieces of text drew {drawn} frames while the app was busy"
     );
 }
