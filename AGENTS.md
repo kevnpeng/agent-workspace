@@ -88,7 +88,7 @@ END
 - `until` waits for a button or field to appear. Use it instead of `wait`, which can take the picture too early.
 - `touch` creates a file in the project. The fake CLI holds some turns open until one exists.
 - `find role:button` lists the buttons on screen. The other commands are in `src/driver/command.rs` in the `gpui-kit` crate.
-- The messages the fake CLI understands are in `crates/app/tests/end_to_end/fake_claude.rs`.
+- The messages the fake CLI understands are in `crates/app/tests/end_to_end/fake_claude/main.rs`.
 
 To attach a screenshot, put `![What it shows](./target/after.png)` in its section and pass `--attach ./target/after.png` to `gh`.
 

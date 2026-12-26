@@ -12,13 +12,15 @@ path = "src/main.rs"
 
 [[bin]]
 name = "fake-claude"
-path = "tests/end_to_end/fake_claude.rs"
+path = "tests/end_to_end/fake_claude/main.rs"
 test = false
 
 [features]
 driver = ["gpui-kit/driver"]
 
 [dependencies]
+agent-core = { path = "../agent-core" }
+platform = { path = "../platform" }
 providers = { path = "../providers" }
 session-model = { path = "../session-model" }
 gpui-kit = { version = "1.1.0", default-features = false, features = ["gpui-pre"] }

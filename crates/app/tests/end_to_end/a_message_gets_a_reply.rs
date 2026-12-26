@@ -7,7 +7,7 @@ use std::fs;
 #[gpui_kit::test]
 async fn each_message_gets_its_own_reply(cx: &mut TestAppContext) {
     let folder = Folder::new("replies");
-    let window = start(cx);
+    let window = start(&folder, cx);
     open_folder(window, &folder, cx);
 
     send("Say hello", window, cx);
@@ -32,7 +32,7 @@ async fn each_message_gets_its_own_reply(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn a_message_typed_during_a_turn_is_kept(cx: &mut TestAppContext) {
     let folder = Folder::new("kept");
-    let window = start(cx);
+    let window = start(&folder, cx);
     open_folder(window, &folder, cx);
     send("Keep working", window, cx);
     let working = ["Keep working", "Working on it.", "Working"];
@@ -48,7 +48,7 @@ async fn a_message_typed_during_a_turn_is_kept(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn a_blank_message_is_not_sent(cx: &mut TestAppContext) {
     let folder = Folder::new("blank");
-    let window = start(cx);
+    let window = start(&folder, cx);
     open_folder(window, &folder, cx);
 
     press("enter", window, cx);
@@ -61,7 +61,7 @@ async fn a_blank_message_is_not_sent(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn work_that_finishes_later_is_added_to_the_conversation(cx: &mut TestAppContext) {
     let folder = Folder::new("later");
-    let window = start(cx);
+    let window = start(&folder, cx);
     open_folder(window, &folder, cx);
 
     send("Build in the background", window, cx);

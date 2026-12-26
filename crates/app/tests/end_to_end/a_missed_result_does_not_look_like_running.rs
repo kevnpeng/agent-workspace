@@ -5,7 +5,7 @@ use std::fs;
 #[gpui_kit::test]
 async fn steps_and_approvals_end_with_their_turn(cx: &mut TestAppContext) {
     let folder = Folder::new("missed");
-    let window = start(cx);
+    let window = start(&folder, cx);
     open_folder(window, &folder, cx);
     send("Send nothing readable", window, cx);
     let asking = [

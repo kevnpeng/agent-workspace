@@ -9,17 +9,21 @@ use providers::Provider;
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    process, thread,
+    process::{self, Command},
+    thread,
     time::{Duration, Instant},
 };
 
 const PATIENCE: Duration = Duration::from_secs(10);
+const ENOUGH_TO_QUIT: usize = 1000;
+const ZOMBIE: char = 'Z';
 
 pub struct Folder(PathBuf);
 
 impl Folder {
     pub fn new(name: &str) -> Self {
-        let path = env::temp_dir().join(format!("marimba-{}-{name}", process::id()));
+        let temporary = env::temp_dir().join(format!("marimba-{}-{name}", process::id()));
+        let path = temporary.join("project");
         fs::create_dir_all(&path).expect("the temporary folder is writable");
         Self(path)
     }
@@ -27,20 +31,48 @@ impl Folder {
     pub fn path(&self) -> &Path {
         &self.0
     }
+
+    pub fn copy_of_what_is_saved(&self, name: &str) -> Self {
+        let copy = Self::new(name);
+        let saved = copy.sessions().with_file_name("");
+        fs::create_dir_all(&saved).expect("the temporary folder is writable");
+        for file in fs::read_dir(self.sessions().with_file_name("")).expect("something is saved") {
+            let file = file.expect("the folder is readable");
+            fs::copy(file.path(), saved.join(file.file_name())).expect("the file is readable");
+        }
+        copy
+    }
+
+    pub fn change_what_is_saved(&self, change: &str) {
+        let changed = Command::new("sqlite3")
+            .arg(self.sessions())
+            .arg(change)
+            .status()
+            .expect("sqlite3 runs");
+        assert!(changed.success(), "{change}");
+    }
+
+    fn sessions(&self) -> PathBuf {
+        self.temporary().join("data/sessions.sqlite")
+    }
+
+    fn temporary(&self) -> &Path {
+        self.0.parent().expect("the project is in a folder")
+    }
 }
 
 impl Drop for Folder {
     fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).ok();
+        fs::remove_dir_all(self.temporary()).ok();
     }
 }
 
-pub fn start(cx: &mut TestAppContext) -> AnyWindowHandle {
-    start_with(fake_agent(), None, cx)
+pub fn start(folder: &Folder, cx: &mut TestAppContext) -> AnyWindowHandle {
+    start_with(fake_agent(), None, folder, cx)
 }
 
 pub fn start_in(folder: &Folder, cx: &mut TestAppContext) -> AnyWindowHandle {
-    start_with(fake_agent(), Some(folder.path().to_owned()), cx)
+    start_with(fake_agent(), Some(folder.path().to_owned()), folder, cx)
 }
 
 fn fake_agent() -> PathBuf {
@@ -49,12 +81,17 @@ fn fake_agent() -> PathBuf {
 
 pub fn start_with(
     executable: PathBuf,
-    folder: Option<PathBuf>,
+    opened_at_launch: Option<PathBuf>,
+    folder: &Folder,
     cx: &mut TestAppContext,
 ) -> AnyWindowHandle {
+    let sessions = folder.sessions();
     let provider = Provider::at(executable).expect("the agent thread starts");
     cx.executor().allow_parking();
-    cx.update(|cx| app::start(cx, provider, folder));
+    cx.dispatcher
+        .scheduler()
+        .set_timeout_ticks(ENOUGH_TO_QUIT..=ENOUGH_TO_QUIT);
+    cx.update(|cx| app::start(cx, provider, sessions, opened_at_launch));
     cx.run_until_parked();
     let [window] = cx.windows()[..] else {
         panic!("the app should open one window");
@@ -215,4 +252,14 @@ fn first_letter(text: &str, window: AnyWindowHandle, cx: &mut TestAppContext) ->
         shown.expect("the text is shown").bounds().origin + point(px(5.), px(10.))
     })
     .expect("the window is open")
+}
+
+pub fn is_running(process_id: &str) -> bool {
+    let output = Command::new("ps")
+        .args(["-o", "stat=", "-p", process_id])
+        .output()
+        .expect("ps runs");
+    let state = String::from_utf8_lossy(&output.stdout);
+    let has_exited = state.trim().is_empty() || state.starts_with(ZOMBIE);
+    !has_exited
 }

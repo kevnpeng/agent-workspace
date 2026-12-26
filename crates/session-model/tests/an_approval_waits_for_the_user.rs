@@ -1,6 +1,6 @@
 use session_model::{
     Action, Answer, Approval, AskedBy, Entry, Event, Grant, LookState, Outcome, Problem, Session,
-    StartedBy, Status, Step, StepResult, StepState, Target, Work,
+    StartedBy, Step, StepResult, StepState, Target, Work,
 };
 
 const COMMAND: &str = "npm test";
@@ -26,10 +26,13 @@ fn a_denied_step_is_denied_at_once_and_stays_that_way() {
     session.answer("approval", Answer::Deny);
     assert_eq!(last(&session), &step(StepState::Ended(StepResult::Denied)));
 
-    session.apply(Event::SessionEnded {
+    session.apply(Event::AgentStopped {
         reason: "It crashed.".into(),
     });
-    assert_eq!(last(&session), &step(StepState::Ended(StepResult::Denied)));
+    assert_eq!(
+        session.entries()[1],
+        step(StepState::Ended(StepResult::Denied))
+    );
 }
 
 #[test]
@@ -72,7 +75,7 @@ fn an_approval_from_background_work_outlives_the_turn() {
         &run(),
     )));
 
-    assert_eq!(session.status(), &Status::Ready);
+    assert!(!session.is_in_a_turn());
     assert_eq!(session.approvals().len(), 1);
     assert!(session.answer("approval", Answer::AllowOnce).is_some());
 }
@@ -99,13 +102,34 @@ fn an_approval_goes_once_its_step_has_moved_on() {
 }
 
 #[test]
-fn nothing_waits_once_the_session_has_ended() {
+fn nothing_waits_once_the_agent_has_stopped() {
     let mut session = asking();
-    session.apply(Event::SessionEnded {
+    session.apply(Event::AgentStopped {
         reason: "It crashed.".into(),
     });
     assert_eq!(session.approvals(), []);
-    assert_eq!(last(&session), &step(StepState::Ended(StepResult::Stopped)));
+    assert_eq!(
+        session.entries()[1],
+        step(StepState::Ended(StepResult::Stopped))
+    );
+}
+
+#[test]
+fn what_was_allowed_for_the_session_is_remembered_once() {
+    let mut session = asking();
+    assert_eq!(session.allowed(), []);
+    session.answer("approval", Answer::AllowOnce);
+    assert_eq!(session.allowed(), []);
+    for _ in 0..2 {
+        session.apply(Event::ApprovalRequested(approval("step", &run())));
+        session.answer("approval", Answer::AllowForSession);
+        assert_eq!(session.allowed(), [Grant::Run(COMMAND.into())]);
+    }
+
+    session.apply(Event::AgentStopped {
+        reason: "It crashed.".into(),
+    });
+    assert_eq!(session.allowed(), [Grant::Run(COMMAND.into())]);
 }
 
 #[test]

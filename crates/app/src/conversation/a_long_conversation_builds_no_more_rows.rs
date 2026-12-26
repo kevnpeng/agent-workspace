@@ -1,6 +1,6 @@
 use super::*;
-use gpui_kit::{ListOffset, TestAppContext};
-use std::env;
+use gpui_kit::TestAppContext;
+use std::{env, fs, process};
 
 #[gpui_kit::test]
 fn ten_thousand_messages_build_as_many_rows_as_a_hundred(cx: &mut TestAppContext) {
@@ -8,30 +8,41 @@ fn ten_thousand_messages_build_as_many_rows_as_a_hundred(cx: &mut TestAppContext
         gpui_kit::init(cx);
         theme::install(cx);
     });
-    let after_a_hundred = rows_built_after(100, cx);
-    assert!((2..100).contains(&after_a_hundred), "{after_a_hundred}");
-    assert_eq!(rows_built_after(10_000, cx), after_a_hundred);
+    let after_a_hundred = rows_after(100, cx);
+    let built = built(&after_a_hundred);
+    assert!((2..100).contains(&built), "{built}");
+    assert!(after_a_hundred.item_count() > 100);
+
+    let after_ten_thousand = rows_after(10_000, cx);
+    assert_eq!(self::built(&after_ten_thousand), built);
+    let in_memory = after_ten_thousand.item_count();
+    assert!(in_memory < 1_000, "{in_memory} rows are in memory");
 }
 
-fn rows_built_after(replies: usize, cx: &mut TestAppContext) -> usize {
+fn built(rows: &ListState) -> usize {
+    (0..rows.item_count())
+        .filter(|row| rows.bounds_for_item(*row).is_some())
+        .count()
+}
+
+fn rows_after(replies: usize, cx: &mut TestAppContext) -> ListState {
     let provider = Provider::at("not-installed".into()).expect("the agent thread starts");
+    let folder = env::temp_dir().join(format!("marimba-{replies}-rows-{}", process::id()));
+    let storage = Storage::open(&folder.join("sessions.sqlite")).expect("the storage opens");
     let window = cx.add_window(|window, cx| {
-        let mut conversation = Conversation::new(Rc::new(provider), env::temp_dir(), window, cx);
-        let session = Session::start("one".into());
-        let (agent, _) = conversation.provider.start(env::temp_dir(), "one".into());
-        conversation.rows.reset(rows::count(&session));
-        conversation.stage = Stage::Started {
+        let session = (storage.new_session(), Session::start("one".into()));
+        let mut conversation = Conversation::new(
+            Rc::new(provider),
+            storage,
+            folder.clone(),
             session,
-            replies: FormattedReplies::default(),
-            agent,
-            _listening: Task::ready(()),
-        };
-        conversation.show(
-            (1..=replies)
-                .map(|number| Event::Replied(format!("Reply {number}.").into()))
-                .collect(),
+            window,
+            cx,
         );
-        conversation.rows.scroll_to(ListOffset::default());
+        let news = (1..=replies)
+            .map(|number| Event::Replied(format!("Reply {number}.").into()))
+            .collect();
+        conversation.show(news, window, cx);
         conversation
     });
     let rows = window
@@ -39,7 +50,6 @@ fn rows_built_after(replies: usize, cx: &mut TestAppContext) -> usize {
         .expect("the window is open");
 
     cx.run_until_parked();
-    (0..rows.item_count())
-        .filter(|row| rows.bounds_for_item(*row).is_some())
-        .count()
+    fs::remove_dir_all(&folder).expect("the folder is removed");
+    rows
 }

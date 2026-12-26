@@ -9,6 +9,7 @@ use std::{
 
 const WINDOW_SIZE: &str = "1100x700";
 const PATIENCE: Duration = Duration::from_secs(30);
+const ANYTHING_TO_CLICK: &str = "role:button";
 
 struct Sandbox(PathBuf);
 
@@ -123,7 +124,9 @@ pub fn drive() -> Result<(), String> {
         commands: process.stdin.take().expect("the app's input is piped"),
         replies: BufReader::new(process.stdout.take().expect("the app's output is piped")).lines(),
     };
-    let followed = app.follow(io::stdin().lock(), &sandbox.project());
+    let followed = app
+        .wait_until_shown(ANYTHING_TO_CLICK)
+        .and_then(|_| app.follow(io::stdin().lock(), &sandbox.project()));
     drop(app);
     let status = process
         .wait()

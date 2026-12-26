@@ -1,4 +1,4 @@
-use session_model::{Entry, Event, Outcome, Session, StartedBy, Status};
+use session_model::{Entry, Event, Outcome, Session, StartedBy};
 
 const FINISHED_ANSWER: Event = Event::TurnEnded {
     started_by: StartedBy::User,
@@ -19,7 +19,7 @@ fn only_a_ready_session_takes_a_message() {
 
     session.apply(FINISHED_ANSWER);
     assert_eq!(session.send("two".into()), Ok(()));
-    assert_eq!(session.status(), &Status::Answering);
+    assert!(session.is_in_a_turn());
     assert_eq!(requests(&session), ["one", "two"]);
 }
 
@@ -27,12 +27,12 @@ fn only_a_ready_session_takes_a_message() {
 fn a_follow_up_adds_to_the_latest_turn() {
     let mut session = answered("one");
     session.apply(Event::TurnStarted);
-    assert_eq!(session.status(), &Status::FollowingUp);
+    assert!(session.is_in_a_turn());
     assert_eq!(session.send("early".into()), Err("early".into()));
 
     session.apply(Event::Replied("The build passed.".into()));
     session.apply(FINISHED_FOLLOW_UP);
-    assert_eq!(session.status(), &Status::Ready);
+    assert!(!session.is_in_a_turn());
     assert_eq!(requests(&session), ["one"]);
     assert_eq!(
         answers(&session),
@@ -46,11 +46,11 @@ fn a_follow_up_that_overlaps_a_message_does_not_answer_it() {
     assert_eq!(session.send("two".into()), Ok(()));
     session.apply(Event::TurnStarted);
     session.apply(FINISHED_FOLLOW_UP);
-    assert_eq!(session.status(), &Status::Answering);
+    assert!(session.is_in_a_turn());
 
     session.apply(Event::TurnStarted);
     session.apply(FINISHED_ANSWER);
-    assert_eq!(session.status(), &Status::Ready);
+    assert!(!session.is_in_a_turn());
 }
 
 #[test]
@@ -76,30 +76,14 @@ fn a_failure_during_a_turn_does_not_end_it() {
     let mut session = Session::start("one".into());
     session.apply(Event::TurnStarted);
     session.apply(Event::Failed("A hook blocked this.".into()));
-    assert_eq!(session.status(), &Status::Answering);
+    assert!(session.is_in_a_turn());
 
     session.apply(FINISHED_ANSWER);
-    assert_eq!(session.status(), &Status::Ready);
+    assert!(!session.is_in_a_turn());
     assert_eq!(
         session.entries()[1..],
         [Entry::Failure("A hook blocked this.".into())]
     );
-}
-
-#[test]
-fn an_ended_session_stays_ended() {
-    let ended = Status::Ended {
-        reason: "It stopped.".into(),
-    };
-    let mut session = answered("one");
-    session.apply(Event::SessionEnded {
-        reason: "It stopped.".into(),
-    });
-    for event in [Event::TurnStarted, FINISHED_ANSWER, FINISHED_FOLLOW_UP] {
-        session.apply(event);
-        assert_eq!(session.status(), &ended);
-    }
-    assert_eq!(session.send("two".into()), Err("two".into()));
 }
 
 fn answered(request: &str) -> Session {
@@ -121,6 +105,7 @@ fn requests(session: &Session) -> Vec<&str> {
             | Entry::Step(_)
             | Entry::MemoryChange(_)
             | Entry::Stopped
+            | Entry::CutOff
             | Entry::Failure(_) => None,
         })
         .collect()

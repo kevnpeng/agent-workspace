@@ -12,7 +12,7 @@ use std::sync::{
 async fn an_image_is_never_loaded(cx: &mut TestAppContext) {
     let requests = Arc::new(AtomicUsize::new(0));
     let folder = Folder::new("images");
-    let window = start(cx);
+    let window = start(&folder, cx);
     cx.update(|cx| {
         let requests = requests.clone();
         cx.set_http_client(FakeHttpClient::create(move |_| {
@@ -32,7 +32,7 @@ async fn an_image_is_never_loaded(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn only_web_links_open(cx: &mut TestAppContext) {
     let folder = Folder::new("links");
-    let window = start(cx);
+    let window = start(&folder, cx);
     open_folder(window, &folder, cx);
     let links = [
         "[app](file:///System/Applications/Calculator.app)",

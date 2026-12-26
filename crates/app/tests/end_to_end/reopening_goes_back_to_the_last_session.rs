@@ -1,0 +1,164 @@
+use crate::driver::{
+    Folder, open_folder, scroll, send, shown, start, wait_until, wait_until_shown,
+};
+use gpui_kit::{AnyWindowHandle, Pixels, TestAppContext, px};
+use std::fs;
+
+const FOLDER_SCREEN: [&str; 1] = ["Open folder"];
+const STEP: Pixels = px(300.);
+
+#[gpui_kit::test]
+async fn a_session_goes_on_after_reopening(
+    before: &mut TestAppContext,
+    after: &mut TestAppContext,
+) {
+    let folder = Folder::new("reopened");
+    let window = start(&folder, before);
+    assert_eq!(shown(window, before), FOLDER_SCREEN);
+    open_folder(window, &folder, before);
+    send("Use tools", window, before);
+    fs::write(folder.path().join("finish-tools"), "").expect("the folder is writable");
+    wait_for_the_end_of("Ran", window, before);
+    send("Say hello", window, before);
+    wait_for_the_end_of("Hello.", window, before);
+    let conversation = shown(window, before);
+    before.quit();
+
+    let window = start(&folder, after);
+    assert_eq!(shown(window, after), conversation);
+    send("Repeat what I said", window, after);
+    let repeated = ["Repeat what I said", "Use tools. Say hello."];
+    let expected: Vec<_> = conversation
+        .iter()
+        .map(|text| &**text)
+        .chain(repeated)
+        .collect();
+    wait_until_shown(&expected, window, after).await;
+}
+
+#[gpui_kit::test]
+async fn results_that_never_came_are_still_unknown(
+    before: &mut TestAppContext,
+    after: &mut TestAppContext,
+) {
+    let folder = Folder::new("unknown");
+    let window = start(&folder, before);
+    open_folder(window, &folder, before);
+    send("Send nothing readable", window, before);
+    fs::write(folder.path().join("finish-the-turn"), "").expect("the folder is writable");
+    wait_for_the_end_of("All 40 tests pass.", window, before);
+    let conversation = shown(window, before);
+    assert!(conversation.contains(&"result unknown".into()));
+    assert!(conversation.contains(&"2 unknown".into()));
+    before.quit();
+
+    let window = start(&folder, after);
+    assert_eq!(shown(window, after), conversation);
+}
+
+#[gpui_kit::test]
+async fn a_turn_cut_off_by_quitting_says_it_was_stopped(
+    before: &mut TestAppContext,
+    after: &mut TestAppContext,
+) {
+    let folder = Folder::new("cut-off");
+    let window = start(&folder, before);
+    open_folder(window, &folder, before);
+    send("Start writing", window, before);
+    let writing = ["Start writing", "Once upon", "Working"];
+    wait_until_shown(&writing, window, before).await;
+    before.quit();
+
+    let window = start(&folder, after);
+    let stopped = ["Start writing", "Once upon", "Stopped"];
+    assert_eq!(shown(window, after), stopped);
+}
+
+#[gpui_kit::test]
+async fn a_turn_cut_off_by_a_crash_does_not_claim_the_agent_stopped(
+    before: &mut TestAppContext,
+    after: &mut TestAppContext,
+) {
+    let folder = Folder::new("still-running");
+    let window = start(&folder, before);
+    open_folder(window, &folder, before);
+    send("Ask to run make", window, before);
+    wait_until("the agent never asked", || {
+        before.run_until_parked();
+        shown(window, before).contains(&"Allow once".into())
+    });
+    let as_the_crash_left_it = folder.copy_of_what_is_saved("after-the-crash");
+
+    let window = start(&as_the_crash_left_it, after);
+    assert_eq!(
+        shown(window, after),
+        [
+            "Ask to run make",
+            "Run",
+            "make",
+            "result unknown",
+            "Cut off",
+            "Marimba closed before this turn ended, so Claude may have carried on without it.",
+        ]
+    );
+}
+
+#[gpui_kit::test]
+fn a_long_session_loads_as_it_is_scrolled(before: &mut TestAppContext, after: &mut TestAppContext) {
+    let folder = Folder::new("long-reopened");
+    let window = start(&folder, before);
+    open_folder(window, &folder, before);
+    send("Reply 1000 times", window, before);
+    wait_for_the_end_of("Reply 1000.", window, before);
+    assert_every_reply_is_there(window, before);
+    before.quit();
+
+    let window = start(&folder, after);
+    assert_eq!(shown(window, after).last(), Some(&"Reply 1000.".into()));
+    assert_every_reply_is_there(window, after);
+}
+
+#[gpui_kit::test]
+fn a_second_app_says_the_first_is_using_the_sessions(
+    first: &mut TestAppContext,
+    second: &mut TestAppContext,
+) {
+    let folder = Folder::new("twice");
+    start(&folder, first);
+    let window = start(&folder, second);
+    let [problem] = &shown(window, second)[..] else {
+        panic!("only the problem should show");
+    };
+    assert!(problem.starts_with("Marimba couldn't open your sessions in /"));
+    assert!(problem.ends_with("sessions.sqlite: another Marimba is using them."));
+}
+
+fn wait_for_the_end_of(answer: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
+    wait_until("the turn never ended", || {
+        cx.run_until_parked();
+        let shown = shown(window, cx);
+        shown.contains(&answer.into()) && !shown.contains(&"Working".into())
+    });
+}
+
+fn assert_every_reply_is_there(window: AnyWindowHandle, cx: &mut TestAppContext) {
+    let mut lowest = replies(&shown(window, cx))[0];
+    while lowest > 1 {
+        scroll(STEP, window, cx);
+        let numbers = replies(&shown(window, cx));
+        let (first, last) = (numbers[0], numbers[numbers.len() - 1]);
+        assert!(numbers.is_sorted_by(|a, b| b - a == 1), "{numbers:?}");
+        assert!(
+            first < lowest && last + 1 >= lowest,
+            "{lowest} to {numbers:?}"
+        );
+        lowest = first;
+    }
+    scroll(STEP, window, cx);
+    assert_eq!(shown(window, cx)[0], "Reply 1000 times");
+}
+
+fn replies(shown: &[String]) -> Vec<usize> {
+    let number = |text: &String| text.strip_prefix("Reply ")?.strip_suffix('.')?.parse().ok();
+    shown.iter().filter_map(number).collect()
+}

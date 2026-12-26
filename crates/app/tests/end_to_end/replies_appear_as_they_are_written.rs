@@ -10,7 +10,7 @@ const ON_ARRIVAL_AND_ONCE_FORMATTED: u64 = 2;
 #[gpui_kit::test]
 async fn a_reply_shows_before_it_is_finished(cx: &mut TestAppContext) {
     let folder = Folder::new("writing");
-    let window = start(cx);
+    let window = start(&folder, cx);
     open_folder(window, &folder, cx);
 
     send("Start writing", window, cx);
@@ -23,7 +23,7 @@ async fn a_reply_shows_before_it_is_finished(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn text_that_arrives_between_two_frames_is_drawn_together(cx: &mut TestAppContext) {
     let folder = Folder::new("burst");
-    let window = start(cx);
+    let window = start(&folder, cx);
     open_folder(window, &folder, cx);
 
     send("Write 10000 words", window, cx);

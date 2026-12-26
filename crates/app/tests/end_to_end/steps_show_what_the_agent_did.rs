@@ -5,7 +5,7 @@ use std::fs;
 #[gpui_kit::test]
 async fn each_step_shows_its_target_and_result(cx: &mut TestAppContext) {
     let folder = Folder::new("steps");
-    let window = start(cx);
+    let window = start(&folder, cx);
     open_folder(window, &folder, cx);
 
     send("Use tools", window, cx);
@@ -31,7 +31,7 @@ async fn each_step_shows_its_target_and_result(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn a_redirected_write_names_the_file_that_changed(cx: &mut TestAppContext) {
     let folder = Folder::new("redirected");
-    let window = start(cx);
+    let window = start(&folder, cx);
     open_folder(window, &folder, cx);
 
     send("Write asked.md", window, cx);

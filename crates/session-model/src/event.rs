@@ -6,6 +6,12 @@ use alloc::{string::String, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
+    CanResume {
+        from: Arc<str>,
+    },
+    BackgroundTasks {
+        running: usize,
+    },
     TurnStarted,
     Writing(String),
     Replied(Arc<str>),
@@ -30,7 +36,10 @@ pub enum Event {
         started_by: StartedBy,
         outcome: Outcome,
     },
-    SessionEnded {
+    ConversationLost {
+        reason: Arc<str>,
+    },
+    AgentStopped {
         reason: Arc<str>,
     },
 }
@@ -52,4 +61,25 @@ pub enum MemoryChange {
 pub enum StartedBy {
     User,
     Agent,
+}
+
+impl Event {
+    pub fn ends_the_agent(&self) -> bool {
+        match self {
+            Self::AgentStopped { .. } | Self::ConversationLost { .. } => true,
+            Self::CanResume { .. }
+            | Self::BackgroundTasks { .. }
+            | Self::TurnStarted
+            | Self::Writing(_)
+            | Self::Replied(_)
+            | Self::Failed(_)
+            | Self::StepStarted { .. }
+            | Self::StepEnded { .. }
+            | Self::StepMovedToBackground { .. }
+            | Self::ApprovalRequested(_)
+            | Self::ApprovalWithdrawn { .. }
+            | Self::MemoryChanged(_)
+            | Self::TurnEnded { .. } => false,
+        }
+    }
 }

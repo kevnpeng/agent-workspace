@@ -1,3 +1,11 @@
+mod output;
+mod session;
+
+use output::{
+    announce_background_tasks, announce_turn, ask, fail, failed_result, finish, reply, stop, tool,
+    tool_result, write,
+};
+use session::{Session, argument};
 use std::{
     collections::HashSet,
     fs,
@@ -9,7 +17,6 @@ use std::{
     time::Duration,
 };
 
-const STARTED: &str = r#"{"type":"system","subtype":"init"}"#;
 const FOLLOWED_UP: &str = r#"{"type":"result","subtype":"success","is_error":false,"origin":{"kind":"task-notification"}}"#;
 const BLOCKED: &str = r#"{"type":"system","subtype":"informational","content":"UserPromptSubmit operation blocked by hook:\nTickets only please\n\nOriginal prompt: Skip the ticket","level":"warning","prevent_continuation":true}"#;
 const COMPACTED: &str = r#"{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":29652}}"#;
@@ -31,12 +38,26 @@ const CLOSES_ITS_OUTPUT_BEFORE_IT_EXITS: &str =
 
 fn main() {
     fs::write("process-id", process::id().to_string()).expect("the folder is writable");
+    let settings = argument("--settings").unwrap_or_default();
+    fs::write("settings", settings).expect("the folder is writable");
+    let mut session = Session::open();
     let mut seen = HashSet::new();
     while let Some(line) = next_line() {
         let id = field("uuid", &line);
         if seen.insert(id.to_owned()) {
-            println!("{STARTED}");
-            answer(id, field("content", &line));
+            let request = field("content", &line);
+            if request == "/clear" {
+                println!("{CLEARED}");
+                session.clear();
+                announce_background_tasks("[]");
+            } else {
+                session.remember(request);
+            }
+            if request == "Take a while" {
+                wait_to_be_told("start-answering");
+            }
+            announce_turn(session.id());
+            answer(id, request, &session);
         }
     }
 }
@@ -53,10 +74,17 @@ fn field<'a>(name: &str, line: &'a str) -> &'a str {
         .expect("every request has an ID and content")
 }
 
-fn answer(id: &str, request: &str) {
+fn answer(id: &str, request: &str, session: &Session) {
     match request.split(' ').collect::<Vec<_>>()[..] {
-        ["Say", "hello", ..] => {
+        ["Say", "hello", ..] | ["Take", "a", "while"] => {
             reply("Hello.");
+            finish(id);
+        }
+        ["Repeat", "what", "I", "said"] => {
+            reply(match session.earlier_requests().trim_end() {
+                "" => "Nothing.",
+                earlier => earlier,
+            });
             finish(id);
         }
         ["Reply", amount, "times"] => {
@@ -110,6 +138,7 @@ fn answer(id: &str, request: &str) {
                     r#"{"command":"make","run_in_background":true}"#
                 )
             );
+            announce_background_tasks(r#"[{"task_id":"b1"}]"#);
             println!("{}", tool_result("build", r#"{"backgroundTaskId":"b1"}"#));
             reply("The build is running.");
             finish(id);
@@ -117,10 +146,18 @@ fn answer(id: &str, request: &str) {
             println!(
                 r#"{{"type":"system","subtype":"task_notification","tool_use_id":"build","status":"failed"}}"#
             );
-            println!("{STARTED}");
+            announce_background_tasks("[]");
+            announce_turn(session.id());
             reply("The build failed.");
             wait_to_be_told("finish-following-up");
             println!("{FOLLOWED_UP}");
+        }
+        ["Watch", "for", "changes"] => {
+            announce_background_tasks(r#"[{"task_id":"w1"}]"#);
+            reply("Watching.");
+            finish(id);
+            wait_to_be_told("finish-watching");
+            announce_background_tasks("[]");
         }
         ["Send", "nothing", "readable"] => {
             println!("{}", tool("a", "Read", r#"{"file_path":"deliver.ts"}"#));
@@ -197,10 +234,7 @@ fn answer(id: &str, request: &str) {
             println!("{COMPACTED}");
             finish(id);
         }
-        ["/clear"] => {
-            println!("{CLEARED}");
-            finish(id);
-        }
+        ["/clear"] => finish(id),
         ["Get", "killed"] => {
             eprintln!("{HARMLESS_WARNING}");
             print!("{HALF_A_LINE}");
@@ -232,12 +266,6 @@ fn ask_to_run(step: &str, command: &str) {
     );
     println!("{}", tool(step, "Bash", &input));
     ask(step, "Bash", &input, &suggestions);
-}
-
-fn ask(step: &str, name: &str, input: &str, more: &str) {
-    println!(
-        r#"{{"type":"control_request","request_id":"ask-{step}","request":{{"subtype":"can_use_tool","tool_name":"{name}","input":{input},"tool_use_id":"{step}",{more}}}}}"#
-    );
 }
 
 fn finish_asking(steps: &[&str], id: &str) {
@@ -329,24 +357,6 @@ fn wait_to_be_told(file: &str) {
     }
 }
 
-fn finish(id: &str) {
-    println!(
-        r#"{{"type":"result","subtype":"success","is_error":false,"user_message_uuid":"{id}"}}"#
-    );
-}
-
-fn fail(id: &str) {
-    println!(
-        r#"{{"type":"result","subtype":"success","is_error":true,"result":"The model is busy.","user_message_uuid":"{id}"}}"#
-    );
-}
-
-fn stop(id: &str) {
-    println!(
-        r#"{{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_tools","errors":["[ede_diagnostic]"],"user_message_uuid":"{id}"}}"#
-    );
-}
-
 fn become_a_shell_that(script: &str) -> ! {
     let error = Command::new("sh").args(["-c", script]).exec();
     panic!("the shell didn't start: {error}");
@@ -357,34 +367,4 @@ fn kill_itself() {
         .args(["-KILL", &process::id().to_string()])
         .status()
         .expect("kill runs");
-}
-
-fn write(text: &str) {
-    println!(
-        r#"{{"type":"stream_event","event":{{"type":"content_block_delta","index":0,"delta":{{"type":"text_delta","text":"{text}"}}}},"parent_tool_use_id":null}}"#
-    );
-}
-
-fn reply(text: &str) {
-    println!(
-        r#"{{"type":"assistant","message":{{"content":[{{"type":"text","text":"{text}"}}]}},"parent_tool_use_id":null}}"#
-    );
-}
-
-fn tool(id: &str, name: &str, input: &str) -> String {
-    format!(
-        r#"{{"type":"assistant","message":{{"content":[{{"type":"tool_use","id":"{id}","name":"{name}","input":{input}}}]}},"parent_tool_use_id":null}}"#
-    )
-}
-
-fn tool_result(id: &str, details: &str) -> String {
-    format!(
-        r#"{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"{id}"}}]}},"parent_tool_use_id":null,"tool_use_result":{details}}}"#
-    )
-}
-
-fn failed_result(id: &str, why: &str) -> String {
-    format!(
-        r#"{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"{id}","is_error":true}}]}},"parent_tool_use_id":null,"tool_result_meta":[{{"id":"{id}",{why}}}]}}"#
-    )
 }

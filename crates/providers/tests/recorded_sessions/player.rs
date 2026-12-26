@@ -1,9 +1,10 @@
 use crate::scripted_api::Conversation;
-use providers::{Agent, Provider};
-use session_model::{Answer, Event};
+use providers::{Agent, Launch, Provider};
+use session_model::{Answer, Event, Grant};
 use std::{
     fs, io,
     path::Path,
+    sync::Arc,
     thread,
     time::{Duration, Instant},
 };
@@ -11,12 +12,20 @@ use tokio::{runtime::Builder, time::timeout};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
+#[derive(Default)]
 pub struct Session {
     pub name: &'static str,
     pub request: &'static str,
+    pub resumes: Option<Earlier>,
+    pub allowed: Vec<Grant>,
     pub conversations: Vec<Conversation>,
     pub responses: Vec<(Cue, Response)>,
     pub expected: Vec<Event>,
+}
+
+pub enum Earlier {
+    Lost,
+    Asked(&'static str),
 }
 
 pub enum Cue {
@@ -47,9 +56,21 @@ impl Session {
     }
 }
 
-pub fn play(session: &Session, executable: &Path, project: &Path) -> Vec<Event> {
+pub fn play(
+    session: &Session,
+    resume_from: Option<Arc<str>>,
+    executable: &Path,
+    project: &Path,
+) -> Vec<Event> {
     let provider = Provider::at(executable.to_owned()).expect("the agent thread starts");
-    let (agent, mut events) = provider.start(project.to_owned(), session.request.into());
+    let (agent, mut events) = provider.start(
+        Launch {
+            folder: project.to_owned(),
+            resume_from,
+            allowed: session.allowed.clone(),
+        },
+        session.request.into(),
+    );
     let runtime = Builder::new_current_thread()
         .enable_time()
         .build()
@@ -123,7 +144,12 @@ impl Cue {
 fn turns_ended(events: &[Event]) -> usize {
     events
         .iter()
-        .filter(|event| matches!(event, Event::TurnEnded { .. }))
+        .filter(|event| {
+            matches!(
+                event,
+                Event::TurnEnded { .. } | Event::ConversationLost { .. }
+            )
+        })
         .count()
 }
 
