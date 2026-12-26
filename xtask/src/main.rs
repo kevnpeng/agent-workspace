@@ -1,11 +1,14 @@
-mod cargo_steps;
 mod comments;
 mod naming;
 mod project_files;
-mod rust_tokens;
 mod source_rules;
+mod tokens;
 
-use std::{env, path::Path, process::ExitCode};
+use std::{
+    env,
+    path::Path,
+    process::{Command, ExitCode},
+};
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
@@ -13,22 +16,31 @@ fn main() -> ExitCode {
         eprintln!("Usage: cargo xtask check");
         return ExitCode::FAILURE;
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("xtask sits in the repository root");
-    if check(root) {
+    let xtask = env::var_os("CARGO_MANIFEST_DIR").expect("run this with `cargo xtask`");
+    env::set_current_dir(Path::new(&xtask).join("..")).expect("the repository is readable");
+    if check() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
     }
 }
 
-fn check(root: &Path) -> bool {
+fn check() -> bool {
     let results = [
-        ("source rules", source_rules::check(root)),
-        ("formatting", cargo_steps::formatting(root)),
-        ("lints", cargo_steps::lints(root)),
-        ("tests", cargo_steps::tests(root)),
+        ("source rules", source_rules::check()),
+        ("formatting", cargo(&["fmt", "--all", "--check"])),
+        (
+            "lints",
+            cargo(&[
+                "clippy",
+                "--workspace",
+                "--all-targets",
+                "--locked",
+                "--config",
+                "build.warnings = 'deny'",
+            ]),
+        ),
+        ("tests", cargo(&["test", "--workspace", "--locked"])),
     ];
     println!();
     for (name, result) in &results {
@@ -38,4 +50,17 @@ fn check(root: &Path) -> bool {
         }
     }
     results.iter().all(|(_, result)| result.is_ok())
+}
+
+fn cargo(arguments: &[&str]) -> Result<(), String> {
+    let cargo = env::var_os("CARGO").expect("run this with `cargo xtask`");
+    let status = Command::new(cargo)
+        .args(arguments)
+        .status()
+        .map_err(|error| format!("couldn't start cargo: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(status.to_string())
+    }
 }

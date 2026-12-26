@@ -2,13 +2,13 @@ use crate::{
     comments, naming,
     project_files::{self, FileKind, Syntax},
 };
-use std::{fs, path::Path};
+use std::fs;
 
 const LONGEST_SOURCE_FILE: usize = 400;
 
-pub fn check(root: &Path) -> Result<(), String> {
+pub fn check() -> Result<(), String> {
     let mut broken = Vec::new();
-    for path in project_files::list(root)? {
+    for path in project_files::list()? {
         let shown = path.display();
         if let Some(name) = naming::vague_path_name(&path) {
             broken.push(format!("{shown}: say what's in `{name}` in its name"));
@@ -19,7 +19,7 @@ pub fn check(root: &Path) -> Result<(), String> {
                 "{shown}: add this kind of file to `project_files::kind`, so its comments are checked"
             )),
             FileKind::Code(syntax) => {
-                let source = fs::read_to_string(root.join(&path))
+                let source = fs::read_to_string(&path)
                     .map_err(|error| format!("couldn't read {shown}: {error}"))?;
                 broken.extend(
                     broken_rules(syntax, &source)

@@ -8,7 +8,6 @@ use std::{
 pub enum Syntax {
     Rust,
     Toml,
-    Yaml,
     Gitignore,
 }
 
@@ -28,13 +27,12 @@ pub fn kind(path: &Path) -> FileKind {
     match path.extension().and_then(OsStr::to_str) {
         Some("rs") => FileKind::Code(Syntax::Rust),
         Some("toml") => FileKind::Code(Syntax::Toml),
-        Some("yml" | "yaml") => FileKind::Code(Syntax::Yaml),
         Some("md" | "png") => FileKind::NotCode,
         Some(_) | None => FileKind::Unknown,
     }
 }
 
-pub fn list(root: &Path) -> Result<Vec<PathBuf>, String> {
+pub fn list() -> Result<Vec<PathBuf>, String> {
     let output = Command::new("git")
         .args([
             "ls-files",
@@ -43,7 +41,6 @@ pub fn list(root: &Path) -> Result<Vec<PathBuf>, String> {
             "--others",
             "--exclude-standard",
         ])
-        .current_dir(root)
         .output()
         .map_err(|error| format!("couldn't start git: {error}"))?;
     if !output.status.success() {
@@ -53,7 +50,7 @@ pub fn list(root: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(names
         .split_terminator('\0')
         .map(PathBuf::from)
-        .filter(|path| root.join(path).is_file())
+        .filter(|path| path.is_file())
         .collect())
 }
 
@@ -66,7 +63,6 @@ mod tests {
         for (path, expected) in [
             ("xtask/src/main.rs", FileKind::Code(Syntax::Rust)),
             ("Cargo.toml", FileKind::Code(Syntax::Toml)),
-            (".github/workflows/check.yml", FileKind::Code(Syntax::Yaml)),
             (".gitignore", FileKind::Code(Syntax::Gitignore)),
             ("Cargo.lock", FileKind::NotCode),
             ("AGENTS.md", FileKind::NotCode),

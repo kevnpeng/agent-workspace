@@ -1,4 +1,7 @@
-use crate::rust_tokens::{self, Kind};
+use crate::{
+    project_files::Syntax,
+    tokens::{self, Kind},
+};
 use std::path::Path;
 
 const VAGUE_NAMES: [&str; 4] = ["utils", "helpers", "common", "misc"];
@@ -10,7 +13,7 @@ pub fn vague_path_name(path: &Path) -> Option<&str> {
 }
 
 pub fn vague_modules(rust_source: &str) -> Vec<(usize, &str)> {
-    let words: Vec<_> = rust_tokens::tokens(rust_source)
+    let words: Vec<_> = tokens::tokens(Syntax::Rust, rust_source)
         .into_iter()
         .filter(|token| token.kind == Kind::Code && !token.text.trim().is_empty())
         .collect();

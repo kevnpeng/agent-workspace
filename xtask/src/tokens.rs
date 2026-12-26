@@ -1,3 +1,5 @@
+use crate::project_files::Syntax;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Comment,
@@ -12,7 +14,12 @@ pub struct Token<'a> {
     pub line: usize,
 }
 
-pub fn tokens(source: &str) -> Vec<Token<'_>> {
+pub fn tokens(syntax: Syntax, source: &str) -> Vec<Token<'_>> {
+    let first_token = match syntax {
+        Syntax::Rust => first_rust_token,
+        Syntax::Toml => first_toml_token,
+        Syntax::Gitignore => first_gitignore_token,
+    };
     let mut tokens = Vec::new();
     let mut rest = source;
     let mut line = 1;
@@ -26,9 +33,9 @@ pub fn tokens(source: &str) -> Vec<Token<'_>> {
     tokens
 }
 
-fn first_token(source: &str) -> (Kind, usize) {
+fn first_rust_token(source: &str) -> (Kind, usize) {
     if source.starts_with("//") {
-        (Kind::Comment, source.find('\n').unwrap_or(source.len()))
+        (Kind::Comment, line_length(source))
     } else if source.starts_with("/*") {
         (Kind::Comment, block_comment_length(source))
     } else if let Some(length) = raw_string_length(source)
@@ -39,6 +46,68 @@ fn first_token(source: &str) -> (Kind, usize) {
     } else {
         (Kind::Code, word_length(source))
     }
+}
+
+fn first_toml_token(source: &str) -> (Kind, usize) {
+    if source.starts_with('#') {
+        (Kind::Comment, line_length(source))
+    } else if let Some(length) = multiline_toml_string_length(source, "\"\"\"", true)
+        .or_else(|| multiline_toml_string_length(source, "'''", false))
+        .or_else(|| quoted_length(source, "\"", "\"", true))
+        .or_else(|| quoted_length(source, "'", "'", false))
+    {
+        (Kind::Literal, length)
+    } else {
+        let end = source.find(['#', '"', '\'']).unwrap_or(source.len());
+        (Kind::Code, end)
+    }
+}
+
+fn first_gitignore_token(source: &str) -> (Kind, usize) {
+    if source.starts_with('#') {
+        (Kind::Comment, line_length(source))
+    } else {
+        let end = source
+            .find('\n')
+            .map_or(source.len(), |newline| newline + 1);
+        (Kind::Code, end)
+    }
+}
+
+fn line_length(source: &str) -> usize {
+    source.find('\n').unwrap_or(source.len())
+}
+
+fn quoted_length(source: &str, opening: &str, closing: &str, escapes: bool) -> Option<usize> {
+    let body = source.strip_prefix(opening)?;
+    let mut position = 0;
+    while position < body.len() {
+        let rest = &body[position..];
+        if rest.starts_with(closing) {
+            return Some(opening.len() + position + closing.len());
+        }
+        let characters = if escapes && rest.starts_with('\\') {
+            2
+        } else {
+            1
+        };
+        position += rest
+            .chars()
+            .take(characters)
+            .map(char::len_utf8)
+            .sum::<usize>();
+    }
+    Some(source.len())
+}
+
+fn multiline_toml_string_length(source: &str, quotes: &str, escapes: bool) -> Option<usize> {
+    let length = quoted_length(source, quotes, quotes, escapes)?;
+    let quotes_before_the_closing_ones = source[length..]
+        .chars()
+        .take(2)
+        .take_while(|character| quotes.starts_with(*character))
+        .count();
+    Some(length + quotes_before_the_closing_ones)
 }
 
 fn block_comment_length(source: &str) -> usize {
@@ -63,45 +132,32 @@ fn block_comment_length(source: &str) -> usize {
 }
 
 fn raw_string_length(source: &str) -> Option<usize> {
-    let prefixed = ["br", "cr", "r"]
+    let opening = &source[..=source.find('"')?];
+    let hashes = ["br", "cr", "r"]
         .iter()
-        .find_map(|prefix| source.strip_prefix(prefix))?;
-    let unhashed = prefixed.trim_start_matches('#');
-    let body = unhashed.strip_prefix('"')?;
-    let hashes = &prefixed[..prefixed.len() - unhashed.len()];
-    let end = format!("\"{hashes}");
-    let after = body
-        .find(&end)
-        .map_or("", |position| &body[position + end.len()..]);
-    Some(source.len() - after.len())
+        .find_map(|prefix| opening.strip_prefix(prefix))?
+        .strip_suffix('"')?;
+    let closing = format!("\"{hashes}");
+    hashes
+        .chars()
+        .all(|character| character == '#')
+        .then(|| quoted_length(source, opening, &closing, false))?
 }
 
 fn string_length(source: &str) -> Option<usize> {
-    let body = ["b\"", "c\"", "\""]
+    ["b\"", "c\"", "\""]
         .iter()
-        .find_map(|start| source.strip_prefix(start))?;
-    Some(source.len() - body.len() + escaped_length(body, '"'))
+        .find_map(|opening| quoted_length(source, opening, "\"", true))
 }
 
 fn character_length(source: &str) -> Option<usize> {
-    let body = ["b'", "'"]
-        .iter()
-        .find_map(|start| source.strip_prefix(start))?;
+    let opening = ["b'", "'"]
+        .into_iter()
+        .find(|opening| source.starts_with(opening))?;
+    let body = &source[opening.len()..];
     let first = body.chars().next()?;
     let is_literal = first == '\\' || body[first.len_utf8()..].starts_with('\'');
-    is_literal.then(|| source.len() - body.len() + escaped_length(body, '\''))
-}
-
-fn escaped_length(body: &str, end: char) -> usize {
-    let mut characters = body.char_indices();
-    while let Some((position, character)) = characters.next() {
-        if character == '\\' {
-            characters.next();
-        } else if character == end {
-            return position + end.len_utf8();
-        }
-    }
-    body.len()
+    is_literal.then(|| quoted_length(source, opening, "'", true))?
 }
 
 fn word_length(source: &str) -> usize {
@@ -116,7 +172,7 @@ mod tests {
     use super::*;
 
     fn of_kind(source: &str, kind: Kind) -> Vec<&str> {
-        tokens(source)
+        tokens(Syntax::Rust, source)
             .into_iter()
             .filter(|token| token.kind == kind)
             .map(|token| token.text)
@@ -133,8 +189,13 @@ mod tests {
             "/* open /* nested */",
             "é 'é' \"é\" /*é*/ //é",
         ] {
-            let joined: String = tokens(source).iter().map(|token| token.text).collect();
-            assert_eq!(joined, source);
+            for syntax in [Syntax::Rust, Syntax::Toml, Syntax::Gitignore] {
+                let joined: String = tokens(syntax, source)
+                    .iter()
+                    .map(|token| token.text)
+                    .collect();
+                assert_eq!(joined, source);
+            }
         }
     }
 
@@ -176,7 +237,7 @@ mod tests {
 
     #[test]
     fn lines_count_from_one() {
-        let lines: Vec<usize> = tokens("a\n\"b\n\"\n// c")
+        let lines: Vec<usize> = tokens(Syntax::Rust, "a\n\"b\n\"\n// c")
             .into_iter()
             .filter(|token| token.kind == Kind::Comment)
             .map(|token| token.line)
