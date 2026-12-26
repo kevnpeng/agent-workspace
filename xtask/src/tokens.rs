@@ -73,12 +73,12 @@ fn first_yaml_token(source: &str) -> (Kind, usize) {
         quoted_length(source, "\"", "\"", true).or_else(|| quoted_length(source, "'", "'", false))
     {
         (Kind::Literal, length)
-    } else if source
-        .starts_with(|character: char| "[{,".contains(character) || character.is_whitespace())
-    {
+    } else if source.starts_with(['[', '{', ',']) {
         (Kind::Code, 1)
     } else {
-        let end = source.find(char::is_whitespace).unwrap_or(source.len());
+        let end = source
+            .find([' ', '\t', '\n'])
+            .map_or(source.len(), |separator| separator + 1);
         (Kind::Code, end)
     }
 }
@@ -208,6 +208,7 @@ mod tests {
             "r#\"open",
             "/* open /* nested */",
             "é 'é' \"é\" /*é*/ //é",
+            "a\u{a0}b",
         ] {
             for syntax in [Syntax::Rust, Syntax::Toml, Syntax::Yaml, Syntax::Gitignore] {
                 let joined: String = tokens(syntax, source)
