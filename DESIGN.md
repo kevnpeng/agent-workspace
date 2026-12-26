@@ -70,6 +70,9 @@ spacing:
   md: 16px
   lg: 28px
 components:
+  title-bar:
+    backgroundColor: "{colors.surface}"
+    height: 46px
   button-primary:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.on-primary}"
@@ -227,4 +230,4 @@ Decide these while building, and add a rule here only if other screens need to f
 
 ## Keeping this accurate
 
-When the app has a theme file, generate it from the values at the top of this file, so there's only one place to change them. If a screen and this file disagree, fix one of them in the same change.
+The app's theme is generated from the colours and sizes at the top of this file when it builds, so there's only one place to change them. If a screen and this file disagree, fix one of them in the same change.
