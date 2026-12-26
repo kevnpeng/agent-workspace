@@ -33,7 +33,7 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 
 ## Rules checked by tools
 
-`cargo xtask check` runs every check, on your machine and in CI, except the pull request title check, which only runs in CI. Some rules have no code to check yet, so add each check in the same pull request as the first code it applies to.
+`cargo xtask check` runs every check, on your machine and in CI, except the pull request title and description checks, which only run in CI. Some rules have no code to check yet, so add each check in the same pull request as the first code it applies to.
 
 | Rule | Check |
 |---|---|
@@ -44,6 +44,7 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 | No file, folder or module called `util`, `utils`, `helper`, `helpers`, `common` or `misc`, or ending in one of those words, such as `string_utils`. No source file over 400 lines. | Custom check |
 | Every direct dependency is on the allowlist in `xtask/src/dependencies.rs`. Ask the user before adding one. | Dependency check |
 | Pull request titles are [conventional commits](https://www.conventionalcommits.org/en/v1.0.0/), such as `feat(app): open an empty window`. The title becomes the commit on `main`. | `.github/workflows/pr-title.yml` |
+| Pull request descriptions are 200 words at most, and use the sections in [Pull requests](#pull-requests) | `.github/workflows/pr-description.yml` |
 
 - Set shared lints to `forbid`. `deny` can be bypassed with `#[expect]`.
 - Every crate uses the shared lints. If it has its own `clippy.toml`, repeat the root one in it, since it replaces that file instead of adding to it.
@@ -56,6 +57,22 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 - Code, tests and checks don't read this repo's docs or depend on them.
 - Turn outside data, such as CLI output, into our own types where it enters the app. Don't pass raw data further in.
 - Delete unused code, and don't build for needs we don't have yet.
+
+## Pull requests
+
+Start the description with one or two sentences on what the pull request does. Then use these sections, in this order:
+
+| Section | Required | Holds |
+|---|---|---|
+| `## What changed` | Yes | What's different for the user or the codebase |
+| `## Screenshots` | Yes | The change on screen, or "Nothing visible changed" |
+| `## Limits` | Only if there are any | What doesn't work yet, and risks |
+| `## Testing` | Yes | What was checked, and what wasn't |
+
+- Include a screenshot of every visible change, with before and after if it changes an existing screen. Attach it with `gh pr create --attach` or `gh pr edit --attach`, which need `gh` 2.99 or later.
+- This repo is public. Keep private projects and conversations out of screenshots.
+- Describe the result, not how you got there. Leave out bugs fixed along the way, repeat test runs and timings.
+- Give each bullet one point, with no bold lead-in.
 
 ## Threads and memory
 

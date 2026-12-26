@@ -1,0 +1,62 @@
+name: PR description
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  sections-and-length:
+    name: PR description
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - shell: python
+        env:
+          DESCRIPTION: ${{ github.event.pull_request.body }}
+        run: |
+          import os
+          import re
+          import sys
+
+          WORD_LIMIT = 200
+          SECTIONS = ["What changed", "Screenshots", "Limits", "Testing"]
+          OPTIONAL = {"Limits"}
+          FOOTER = "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+
+          description = re.sub(r"<!--.*?-->", "", os.environ["DESCRIPTION"], flags=re.DOTALL)
+          lines = [line for line in description.splitlines() if line.strip() != FOOTER]
+
+          headings = []
+          contents = []
+          in_code_block = False
+          for line in lines:
+              if re.match(r"\s*(```|~~~)", line):
+                  in_code_block = not in_code_block
+              if not in_code_block and re.match(r"#{1,6}\s", line):
+                  headings.append(line.strip())
+                  contents.append("")
+              elif contents:
+                  contents[-1] += line.strip()
+
+          allowed = [f"## {section}" for section in SECTIONS]
+          required = [f"## {section}" for section in SECTIONS if section not in OPTIONAL]
+          without_images = re.sub(r"!\[[^\]]*\]\([^)]*\)|<img\b[^>]*>", "", "\n".join(lines))
+          words = sum(any(map(str.isalnum, word)) for word in without_images.split())
+
+          problems = []
+          if words > WORD_LIMIT:
+              problems.append(f"The description is {words} words. The limit is {WORD_LIMIT}.")
+          for heading in required:
+              if heading not in headings:
+                  problems.append(f"Add a '{heading}' section.")
+          if headings != [heading for heading in allowed if heading in headings]:
+              problems.append(f"Use only these headings, once each and in this order: {', '.join(allowed)}")
+          for heading, content in zip(headings, contents):
+              if heading in allowed and not content:
+                  problems.append(f"The '{heading}' section is empty.")
+
+          for problem in problems:
+              print(f"::error::{problem}")
+          sys.exit(bool(problems))
