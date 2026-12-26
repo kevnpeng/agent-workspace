@@ -1,7 +1,7 @@
 use crate::{
     comments, naming,
     project_files::{self, FileKind, Syntax},
-    report, shared_lints,
+    provider_names, report, shared_lints,
 };
 use std::{fs, path::Path};
 
@@ -27,6 +27,15 @@ pub fn check() -> Result<(), String> {
                         "{shown}: add this, so the shared lints apply:\n{}",
                         missing.trim()
                     ));
+                }
+                if provider_names::applies_to(&path) {
+                    broken.extend(
+                        provider_names::lines_naming_a_provider(&source)
+                            .into_iter()
+                            .map(|(line, name)| {
+                                format!("{shown}:{line}: only `providers` can know about `{name}`")
+                            }),
+                    );
                 }
                 broken.extend(
                     broken_rules(syntax, &source)

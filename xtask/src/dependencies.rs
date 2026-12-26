@@ -18,7 +18,10 @@ const ALLOWED: [(&str, &[&str]); 6] = [
         ],
     ),
     ("platform", &[]),
-    ("providers", &["platform", "session-model"]),
+    (
+        "providers",
+        &["platform", "serde", "serde_json", "session-model", "tokio"],
+    ),
     ("session-model", &[]),
     ("xtask", &[]),
 ];

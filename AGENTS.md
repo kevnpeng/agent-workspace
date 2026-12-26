@@ -33,7 +33,7 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 
 ## Rules checked by tools
 
-`cargo xtask check` runs every check, on your machine and in CI, except the pull request title check, which only runs in CI. Some rules have no code to check yet, so add each check in the same pull request as the first code it applies to.
+`cargo xtask check` runs every check, on your machine and in CI, except the pull request title check, which only runs in CI.
 
 | Rule | Check |
 |---|---|
