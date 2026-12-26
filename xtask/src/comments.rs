@@ -82,15 +82,11 @@ mod tests {
             (Syntax::Toml, "a = \"\" # b", vec![1]),
             (
                 Syntax::Yaml,
-                "a: b # c\nd: 'e # f'\ng: h#i\n# j",
-                vec![1, 4],
+                "# a\nb:\n# c\nd: e # f\ng:\t# h\ni: j#k",
+                vec![1, 3, 4, 5],
             ),
-            (Syntax::Yaml, "a: don't # b", vec![1]),
-            (Syntax::Yaml, "a: \"\\\"\" # b", vec![1]),
-            (Syntax::Yaml, "a: 'b''s # c' # d", vec![1]),
-            (Syntax::Yaml, "a: [\"b # c\"]", vec![]),
-            (Syntax::Yaml, "a: b 'n c # d\ne: 'f' # g", vec![1, 2]),
-            (Syntax::Yaml, "a: b \"c # d", vec![1]),
+            (Syntax::Yaml, "a: b --title \"c # d\"", vec![1]),
+            (Syntax::Yaml, "a: b\n  \"c # d\"", vec![2]),
             (Syntax::Gitignore, "# a\nb # c\n", vec![1]),
         ] {
             assert_eq!(lines_with_comments(syntax, source), expected, "{source}");

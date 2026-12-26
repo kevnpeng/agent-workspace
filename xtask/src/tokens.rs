@@ -62,20 +62,13 @@ fn first_toml_token(source: &str) -> (Kind, usize) {
         (Kind::Literal, length)
     } else {
         let end = source.find(['#', '"', '\'']).unwrap_or(source.len());
-        (Kind::Code, end.max(1))
+        (Kind::Code, end)
     }
 }
 
 fn first_yaml_token(source: &str) -> (Kind, usize) {
-    let line = &source[..line_length(source)];
-    if line.starts_with('#') {
-        (Kind::Comment, line.len())
-    } else if let Some(length) =
-        quoted_length(line, "\"", "\"", true).or_else(|| quoted_length(line, "'", "'", false))
-    {
-        (Kind::Literal, length)
-    } else if source.starts_with(['[', '{', ',']) {
-        (Kind::Code, 1)
+    if source.starts_with('#') {
+        (Kind::Comment, line_length(source))
     } else {
         let end = source
             .find([' ', '\t', '\n'])
@@ -118,7 +111,7 @@ fn quoted_length(source: &str, opening: &str, closing: &str, escapes: bool) -> O
             .map(char::len_utf8)
             .sum::<usize>();
     }
-    None
+    Some(source.len())
 }
 
 fn multiline_toml_string_length(source: &str, quotes: &str, escapes: bool) -> Option<usize> {
