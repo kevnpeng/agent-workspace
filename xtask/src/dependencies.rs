@@ -5,8 +5,18 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const ALLOWED: [(&str, &[&str]); 5] = [
+const ALLOWED: [(&str, &[&str]); 6] = [
     ("agent-core", &["platform", "session-model"]),
+    (
+        "app",
+        &[
+            "agent-core",
+            "gpui-kit",
+            "platform",
+            "providers",
+            "session-model",
+        ],
+    ),
     ("platform", &[]),
     ("providers", &["platform", "session-model"]),
     ("session-model", &[]),
@@ -182,7 +192,11 @@ source = "git+https://example.com/zzz"
         let fix = "add this crate to the workspace, or remove it from `dependencies::ALLOWED`";
         assert_eq!(
             missing_crates(LOCKFILE),
-            [format!("providers: {fix}"), format!("session-model: {fix}")]
+            [
+                format!("app: {fix}"),
+                format!("providers: {fix}"),
+                format!("session-model: {fix}"),
+            ]
         );
     }
 

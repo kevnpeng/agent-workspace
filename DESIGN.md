@@ -112,7 +112,7 @@ omitted:
 
 # Marimba design system
 
-This file sets the look of the app and the few rules every screen follows. It leaves interaction details to implementation. For what the app does, see [PRD.md](PRD.md).
+This is a temporary guide to how new screens should look, and the few rules they all follow. Once something is built, the code is right and this file isn't updated to match. It leaves interaction details to implementation. For what the app does, see [PRD.md](PRD.md).
 
 The values above are exact. The [mocks](#mocks) show them in use, but they are examples and not specs to copy pixel for pixel.
 
@@ -200,7 +200,7 @@ Use `sm` for buttons and rows, and `md` for the message box and menus. Columns a
 - Do make destructive steps reversible, and say so on screen.
 - Do support the keyboard, visible focus and reduced motion.
 - Do keep the app still when nothing is happening. The PRD asks for almost no resource use when idle.
-- Don't add a colour, font, size or radius outside this file. Add it here first, in the same change.
+- Don't use a one-off colour, font or radius. Put shared values in the app's theme.
 - Don't use colour alone to carry meaning. Diffs also have + and −, and statuses have words.
 - Don't use gradients, glows or decorative icons.
 
@@ -218,13 +218,9 @@ The sessions, code and numbers in these are made up.
 
 ## Left to implementation
 
-Decide these while building, and add a rule here only if other screens need to follow it:
+Decide these while building:
 
 - Animation, keyboard shortcuts and exact menu items
 - Loading, empty and error states
 - Which columns give way when the window is narrow
 - Where commit, push and pull request actions go. The PRD requires them, but no mock shows them yet.
-
-## Keeping this accurate
-
-When the app has a theme file, generate it from the values at the top of this file, so there's only one place to change them. If a screen and this file disagree, fix one of them in the same change.
