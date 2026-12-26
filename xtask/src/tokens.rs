@@ -18,6 +18,7 @@ pub fn tokens(syntax: Syntax, source: &str) -> Vec<Token<'_>> {
     let first_token = match syntax {
         Syntax::Rust => first_rust_token,
         Syntax::Toml => first_toml_token,
+        Syntax::Yaml => first_yaml_token,
         Syntax::Gitignore => first_gitignore_token,
     };
     let mut tokens = Vec::new();
@@ -61,6 +62,17 @@ fn first_toml_token(source: &str) -> (Kind, usize) {
         (Kind::Literal, length)
     } else {
         let end = source.find(['#', '"', '\'']).unwrap_or(source.len());
+        (Kind::Code, end)
+    }
+}
+
+fn first_yaml_token(source: &str) -> (Kind, usize) {
+    if source.starts_with('#') {
+        (Kind::Comment, line_length(source))
+    } else {
+        let end = source
+            .find([' ', '\t', '\n'])
+            .map_or(source.len(), |separator| separator + 1);
         (Kind::Code, end)
     }
 }
@@ -190,8 +202,9 @@ mod tests {
             "r#\"open",
             "/* open /* nested */",
             "é 'é' \"é\" /*é*/ //é",
+            "a\u{a0}b",
         ] {
-            for syntax in [Syntax::Rust, Syntax::Toml, Syntax::Gitignore] {
+            for syntax in [Syntax::Rust, Syntax::Toml, Syntax::Yaml, Syntax::Gitignore] {
                 let joined: String = tokens(syntax, source)
                     .iter()
                     .map(|token| token.text)
