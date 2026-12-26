@@ -29,9 +29,11 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 | `session-model` | Session states, commands and events, with no file, network or process code | None |
 | `platform` | Code for one operating system | None |
 
+`xtask` holds the checks. It isn't part of the app, so no crate depends on it.
+
 ## Rules checked by tools
 
-`cargo xtask check` runs every check, on your machine and in CI. There's no code yet, so add each check in the same pull request as the first code it applies to.
+`cargo xtask check` runs every check, on your machine and in CI. Some rules have no code to check yet, so add each check in the same pull request as the first code it applies to.
 
 | Rule | Check |
 |---|---|
