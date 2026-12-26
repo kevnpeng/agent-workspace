@@ -21,11 +21,10 @@ jobs:
           import sys
 
           WORD_LIMIT = 200
-          FOOTER = "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
           REQUIRED = ["What changed", "Screenshots", "Testing"]
           WITH_LIMITS = ["What changed", "Screenshots", "Limits", "Testing"]
 
-          text = re.sub(r"<!--.*?-->", "", os.environ["DESCRIPTION"], flags=re.DOTALL).replace(FOOTER, "")
+          text = re.sub(r"<!--.*?-->", "", os.environ["DESCRIPTION"], flags=re.DOTALL)
           without_images = re.sub(r"!\[[^\]]*\]\([^)]*\)|<img\b[^>]*>", "", text)
           words = len(re.findall(r"\w\S*", without_images))
           _, *sections = re.split(r"^## +(.+?)\s*$", text, flags=re.MULTILINE)
