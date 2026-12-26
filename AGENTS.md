@@ -69,7 +69,7 @@ Start the description with one or two sentences on what the pull request does. T
 | `## Limits` | Only if there are any | What doesn't work yet, and risks |
 | `## Testing` | Yes | What was checked, and what wasn't |
 
-- Include a screenshot of every visible change, with before and after if it changes an existing screen. Attach it with `gh pr create --attach` or `gh pr edit --attach`, which need `gh` 2.99 or later.
+- Include a screenshot of every visible change, with before and after if it changes an existing screen. Put `![What it shows](./after.png)` under `## Screenshots`, and pass the same path to `gh pr create` or `gh pr edit` with `--attach ./after.png`. This needs `gh` 2.99 or later.
 - This repo is public. Keep private projects and conversations out of screenshots.
 - Describe the result, not how you got there. Leave out bugs fixed along the way, repeat test runs and timings.
 - Give each bullet one point, with no bold lead-in.
