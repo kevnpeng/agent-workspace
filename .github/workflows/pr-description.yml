@@ -21,41 +21,23 @@ jobs:
           import sys
 
           WORD_LIMIT = 200
-          SECTIONS = ["What changed", "Screenshots", "Limits", "Testing"]
-          OPTIONAL = {"Limits"}
           FOOTER = "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+          REQUIRED = ["What changed", "Screenshots", "Testing"]
+          WITH_LIMITS = ["What changed", "Screenshots", "Limits", "Testing"]
 
-          description = re.sub(r"<!--.*?-->", "", os.environ["DESCRIPTION"], flags=re.DOTALL)
-          lines = [line for line in description.splitlines() if line.strip() != FOOTER]
-
-          headings = []
-          contents = []
-          in_code_block = False
-          for line in lines:
-              if re.match(r"\s*(```|~~~)", line):
-                  in_code_block = not in_code_block
-              if not in_code_block and re.match(r"#{1,6}\s", line):
-                  headings.append(line.strip())
-                  contents.append("")
-              elif contents:
-                  contents[-1] += line.strip()
-
-          allowed = [f"## {section}" for section in SECTIONS]
-          required = [f"## {section}" for section in SECTIONS if section not in OPTIONAL]
-          without_images = re.sub(r"!\[[^\]]*\]\([^)]*\)|<img\b[^>]*>", "", "\n".join(lines))
-          words = sum(any(map(str.isalnum, word)) for word in without_images.split())
+          text = re.sub(r"<!--.*?-->", "", os.environ["DESCRIPTION"], flags=re.DOTALL).replace(FOOTER, "")
+          without_images = re.sub(r"!\[[^\]]*\]\([^)]*\)|<img\b[^>]*>", "", text)
+          words = len(re.findall(r"\w\S*", without_images))
+          _, *sections = re.split(r"^## +(.+?)\s*$", text, flags=re.MULTILINE)
+          headings, contents = sections[::2], sections[1::2]
 
           problems = []
           if words > WORD_LIMIT:
               problems.append(f"The description is {words} words. The limit is {WORD_LIMIT}.")
-          for heading in required:
-              if heading not in headings:
-                  problems.append(f"Add a '{heading}' section.")
-          if headings != [heading for heading in allowed if heading in headings]:
-              problems.append(f"Use only these headings, once each and in this order: {', '.join(allowed)}")
-          for heading, content in zip(headings, contents):
-              if heading in allowed and not content:
-                  problems.append(f"The '{heading}' section is empty.")
+          if headings not in (REQUIRED, WITH_LIMITS):
+              problems.append("Use these sections in this order: What changed, Screenshots, Limits (optional), Testing. Start each heading with '##'.")
+          if not all(map(str.strip, contents)):
+              problems.append("Every section needs text or an image.")
 
           for problem in problems:
               print(f"::error::{problem}")
