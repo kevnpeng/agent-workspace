@@ -2,6 +2,7 @@ mod comments;
 mod dependencies;
 mod naming;
 mod project_files;
+mod provider_names;
 mod shared_lints;
 mod source_rules;
 mod tokens;
