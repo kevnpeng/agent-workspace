@@ -1,14 +1,24 @@
 use crate::{
     project_files::Syntax,
-    tokens::{self, Kind},
+    tokens::{self, Kind, Token},
 };
 
 pub fn lines_with_comments(syntax: Syntax, source: &str) -> Vec<usize> {
-    tokens::tokens(syntax, source)
-        .into_iter()
+    let tokens = tokens::tokens(syntax, source);
+    let comments = tokens
+        .iter()
         .filter(|token| token.kind == Kind::Comment && !is_external_link(token.text))
-        .map(|token| token.line)
-        .collect()
+        .map(|token| token.line);
+    let doc_attributes = tokens
+        .windows(4)
+        .filter(|words| starts_doc_attribute(words))
+        .map(|words| words[0].line);
+    comments.chain(doc_attributes).collect()
+}
+
+fn starts_doc_attribute(words: &[Token<'_>]) -> bool {
+    matches!(words, [bracket, name, equals, text]
+        if bracket.text == "[" && name.text == "doc" && equals.text == "=" && text.kind == Kind::Literal)
 }
 
 fn is_external_link(comment: &str) -> bool {
@@ -47,6 +57,16 @@ mod tests {
     fn finds_comments_in_each_syntax() {
         for (syntax, source, expected) in [
             (Syntax::Rust, "a\n// b\n\"// c\"", vec![2]),
+            (
+                Syntax::Rust,
+                "a\n#[doc = \"b\"]\n#![doc=r#\"c\"#]",
+                vec![2, 3],
+            ),
+            (
+                Syntax::Rust,
+                "#[doc(hidden)]\nlet doc = \"a\";\n[doc == \"a\"]",
+                vec![],
+            ),
             (Syntax::Toml, "a = 1#b\n# c\nd = \"#\"", vec![1, 2]),
             (
                 Syntax::Toml,

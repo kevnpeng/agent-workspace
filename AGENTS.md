@@ -41,12 +41,12 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 | Illegal states don't compile. Each state is an enum variant holding only its own data, and fields that depend on each other are private. | The compiler, plus lints against catch-all matches on enums and structs with several bools |
 | Crates only depend on what the table above allows, and only `app` uses GPUI | Dependency check |
 | Only `providers` checks which provider it's dealing with. Other code asks what the adapter supports. | Custom check |
-| No file or module called `utils`, `helpers`, `common` or `misc`, and no source file over 400 lines | Custom check |
+| No file, folder or module called `util`, `utils`, `helper`, `helpers`, `common` or `misc`, or ending in one of those words, such as `string_utils`. No source file over 400 lines. | Custom check |
 | Every direct dependency is on an allowlist. Ask the user before adding one. | Dependency check |
 | Every numbered PRD requirement has an end-to-end test in a file named after it, such as `r12_checkpoints.rs`. Don't renumber the PRD. | Custom check |
 
 - Set shared lints to `forbid`. `deny` can be bypassed with `#[expect]`.
-- If a crate has its own `clippy.toml`, repeat the shared bans in it. It replaces the one at the root instead of adding to it.
+- Every crate uses the shared lints. If it has its own `clippy.toml`, repeat the root one in it, since it replaces that file instead of adding to it.
 - When you add a rule, add its check in the same pull request. If no tool can check it, put it in the next section.
 
 ## Rules that need judgement

@@ -26,7 +26,9 @@ pub fn tokens(syntax: Syntax, source: &str) -> Vec<Token<'_>> {
     while !rest.is_empty() {
         let (kind, length) = first_token(rest);
         let (text, after) = rest.split_at(length);
-        tokens.push(Token { kind, text, line });
+        if !text.trim().is_empty() {
+            tokens.push(Token { kind, text, line });
+        }
         line += text.matches('\n').count();
         rest = after;
     }
@@ -180,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn tokens_cover_the_whole_source() {
+    fn tokens_cover_everything_but_blank_space() {
         for source in [
             "",
             "'",
@@ -194,7 +196,8 @@ mod tests {
                     .iter()
                     .map(|token| token.text)
                     .collect();
-                assert_eq!(joined, source);
+                let without_spaces = |text: &str| text.replace(char::is_whitespace, "");
+                assert_eq!(without_spaces(&joined), without_spaces(source));
             }
         }
     }

@@ -1,6 +1,7 @@
 mod comments;
 mod naming;
 mod project_files;
+mod shared_lints;
 mod source_rules;
 mod tokens;
 
@@ -35,6 +36,7 @@ fn check() -> bool {
                 "clippy",
                 "--workspace",
                 "--all-targets",
+                "--all-features",
                 "--locked",
                 "--config",
                 "build.warnings = 'deny'",
@@ -62,5 +64,15 @@ fn cargo(arguments: &[&str]) -> Result<(), String> {
         Ok(())
     } else {
         Err(status.to_string())
+    }
+}
+
+fn report(problems: &[String]) -> Result<(), String> {
+    for problem in problems {
+        eprintln!("{problem}");
+    }
+    match problems.len() {
+        0 => Ok(()),
+        count => Err(format!("{count} to fix")),
     }
 }

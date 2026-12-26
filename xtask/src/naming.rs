@@ -4,7 +4,7 @@ use crate::{
 };
 use std::path::Path;
 
-const VAGUE_NAMES: [&str; 4] = ["utils", "helpers", "common", "misc"];
+const VAGUE_NAMES: [&str; 6] = ["util", "utils", "helper", "helpers", "common", "misc"];
 
 pub fn vague_path_name(path: &Path) -> Option<&str> {
     path.iter()
@@ -15,7 +15,7 @@ pub fn vague_path_name(path: &Path) -> Option<&str> {
 pub fn vague_modules(rust_source: &str) -> Vec<(usize, &str)> {
     let words: Vec<_> = tokens::tokens(Syntax::Rust, rust_source)
         .into_iter()
-        .filter(|token| token.kind == Kind::Code && !token.text.trim().is_empty())
+        .filter(|token| token.kind == Kind::Code)
         .collect();
     words
         .windows(2)
@@ -25,9 +25,10 @@ pub fn vague_modules(rust_source: &str) -> Vec<(usize, &str)> {
 }
 
 fn is_vague(name: &str) -> bool {
+    let last_word = name.rsplit(['_', '-']).next().unwrap_or(name);
     VAGUE_NAMES
         .iter()
-        .any(|vague| name.eq_ignore_ascii_case(vague))
+        .any(|vague| last_word.eq_ignore_ascii_case(vague))
 }
 
 #[cfg(test)]
@@ -40,7 +41,11 @@ mod tests {
             ("crates/app/src/utils.rs", Some("utils.rs")),
             ("crates/app/src/Common/list.rs", Some("Common")),
             ("tests/helpers.test.rs", Some("helpers.test.rs")),
+            ("crates/app/src/helper.rs", Some("helper.rs")),
+            ("crates/app/src/string_utils.rs", Some("string_utils.rs")),
+            ("crates/test-util/src/lib.rs", Some("test-util")),
             ("crates/app/src/common_prefix.rs", None),
+            ("crates/app/src/utilities.rs", None),
         ] {
             assert_eq!(vague_path_name(Path::new(path)), expected, "{path}");
         }
@@ -48,7 +53,7 @@ mod tests {
 
     #[test]
     fn finds_vague_modules() {
-        let source = "pub(crate) mod\n  misc { }\nmod list;\nlet x = \"mod utils\"; // mod common";
-        assert_eq!(vague_modules(source), [(2, "misc")]);
+        let source = "pub(crate) mod\n  misc { }\nmod list;\nmod test_util;\nlet x = \"mod utils\"; // mod common";
+        assert_eq!(vague_modules(source), [(2, "misc"), (4, "test_util")]);
     }
 }

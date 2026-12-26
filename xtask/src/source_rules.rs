@@ -1,12 +1,14 @@
 use crate::{
     comments, naming,
     project_files::{self, FileKind, Syntax},
+    report, shared_lints,
 };
-use std::fs;
+use std::{fs, path::Path};
 
 const LONGEST_SOURCE_FILE: usize = 400;
 
 pub fn check() -> Result<(), String> {
+    let shared_limits = read(Path::new("clippy.toml"))?;
     let mut broken = Vec::new();
     for path in project_files::list()? {
         let shown = path.display();
@@ -19,8 +21,13 @@ pub fn check() -> Result<(), String> {
                 "{shown}: add this kind of file to `project_files::kind`, so its comments are checked"
             )),
             FileKind::Code(syntax) => {
-                let source = fs::read_to_string(&path)
-                    .map_err(|error| format!("couldn't read {shown}: {error}"))?;
+                let source = read(&path)?;
+                if let Some(missing) = shared_lints::missing_text(&path, &source, &shared_limits) {
+                    broken.push(format!(
+                        "{shown}: add this, so the shared lints apply:\n{}",
+                        missing.trim()
+                    ));
+                }
                 broken.extend(
                     broken_rules(syntax, &source)
                         .into_iter()
@@ -29,14 +36,11 @@ pub fn check() -> Result<(), String> {
             }
         }
     }
-    for problem in &broken {
-        eprintln!("{problem}");
-    }
-    if broken.is_empty() {
-        Ok(())
-    } else {
-        Err(format!("{} broken", broken.len()))
-    }
+    report(&broken)
+}
+
+fn read(path: &Path) -> Result<String, String> {
+    fs::read_to_string(path).map_err(|error| format!("couldn't read {}: {error}", path.display()))
 }
 
 fn broken_rules(syntax: Syntax, source: &str) -> Vec<(usize, String)> {
