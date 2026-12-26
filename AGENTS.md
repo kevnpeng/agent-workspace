@@ -33,7 +33,7 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 
 ## Rules checked by tools
 
-`cargo xtask check` runs every check, on your machine and in CI. Some rules have no code to check yet, so add each check in the same pull request as the first code it applies to.
+`cargo xtask check` runs every check, on your machine and in CI, except the pull request title check, which only runs in CI. Some rules have no code to check yet, so add each check in the same pull request as the first code it applies to.
 
 | Rule | Check |
 |---|---|
@@ -43,6 +43,7 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 | Only `providers` checks which provider it's dealing with. Other code asks what the adapter supports. | Custom check |
 | No file, folder or module called `util`, `utils`, `helper`, `helpers`, `common` or `misc`, or ending in one of those words, such as `string_utils`. No source file over 400 lines. | Custom check |
 | Every direct dependency is on the allowlist in `xtask/src/dependencies.rs`. Ask the user before adding one. | Dependency check |
+| Pull request titles are [conventional commits](https://www.conventionalcommits.org/en/v1.0.0/), such as `feat(app): open an empty window`. The title becomes the commit on `main`. | `.github/workflows/pr-title.yml` |
 
 - Set shared lints to `forbid`. `deny` can be bypassed with `#[expect]`.
 - Every crate uses the shared lints. If it has its own `clippy.toml`, repeat the root one in it, since it replaces that file instead of adding to it.
