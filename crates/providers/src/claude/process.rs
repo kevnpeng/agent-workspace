@@ -1,4 +1,4 @@
-use super::{EXECUTABLE, stream_json};
+use super::{EXECUTABLE, message_id, stream_json};
 use session_model::Event;
 use std::{
     io,
@@ -76,7 +76,7 @@ fn start(
 async fn write_until_released(mut input: ChildStdin, mut requests: mpsc::Receiver<Arc<str>>) {
     while let Some(request) = requests.recv().await {
         input
-            .write_all(stream_json::user_message(&request).as_bytes())
+            .write_all(stream_json::user_message(&message_id::random(), &request).as_bytes())
             .await
             .ok();
     }
@@ -89,20 +89,14 @@ async fn read_until_ended(
     events: &mpsc::Sender<Event>,
 ) -> Arc<str> {
     let last_complaint = tokio::spawn(last_line(complaints));
-    let mut lines = BufReader::new(output).lines();
+    let mut lines = BufReader::new(output).split(b'\n');
     loop {
-        match lines.next_line().await {
-            Ok(Some(line)) => match stream_json::events(&line) {
-                Ok(new_events) => {
-                    for event in new_events {
-                        events.send(event).await.ok();
-                    }
+        match lines.next_segment().await {
+            Ok(Some(line)) => {
+                for event in stream_json::events(&String::from_utf8_lossy(&line)) {
+                    events.send(event).await.ok();
                 }
-                Err(error) => {
-                    return format!("Claude Code sent something Marimba can't read: {error}")
-                        .into();
-                }
-            },
+            }
             Ok(None) => break,
             Err(error) => return format!("Marimba lost touch with Claude Code: {error}").into(),
         }
@@ -137,9 +131,10 @@ fn why_it_did_not_start(error: &io::Error, folder: &Path) -> Arc<str> {
 }
 
 fn why_it_ended(status: io::Result<ExitStatus>, last_complaint: Option<String>) -> Arc<str> {
-    match (last_complaint, status) {
-        (Some(complaint), _) => format!("Claude Code stopped: {complaint}").into(),
-        (None, Ok(status)) => format!("Claude Code stopped unexpectedly ({status}).").into(),
-        (None, Err(error)) => format!("Claude Code stopped unexpectedly ({error}).").into(),
+    let status = status.map_or_else(|error| error.to_string(), |status| status.to_string());
+    let reason = format!("Claude Code stopped unexpectedly ({status}).");
+    match last_complaint {
+        Some(complaint) => format!("{reason} Its last warning or error was: {complaint}").into(),
+        None => reason.into(),
     }
 }

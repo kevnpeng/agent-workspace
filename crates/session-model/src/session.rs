@@ -60,6 +60,7 @@ impl Session {
                 }
             }
             Event::Replied(text) => self.latest_turn.entries.push(Entry::Reply(text)),
+            Event::Failed(reason) => self.latest_turn.entries.push(Entry::Failure(reason)),
             Event::TurnEnded {
                 started_by,
                 outcome,

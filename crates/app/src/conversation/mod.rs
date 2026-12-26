@@ -24,7 +24,7 @@ pub struct Conversation {
     message: Entity<TextareaState>,
     turns: ListState,
     stage: Stage,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 2],
 }
 
 enum Stage {
@@ -45,7 +45,6 @@ impl Conversation {
     ) -> Self {
         let message = message_box::message(provider.name(), window, cx);
         let subscriptions = [
-            cx.observe(&message, |_, _, cx| cx.notify()),
             cx.subscribe_in(&message, window, |conversation, _, event, window, cx| {
                 if let InputEvent::PressEnter { shift: false, .. } = event {
                     conversation.send(window, cx);

@@ -1,3 +1,4 @@
+mod message_id;
 mod process;
 mod stream_json;
 

@@ -4,6 +4,7 @@ use std::sync::Arc;
 pub enum Event {
     TurnStarted,
     Replied(Arc<str>),
+    Failed(Arc<str>),
     TurnEnded {
         started_by: StartedBy,
         outcome: Result<(), Arc<str>>,

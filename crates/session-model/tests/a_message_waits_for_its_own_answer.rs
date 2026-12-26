@@ -72,6 +72,21 @@ fn a_failed_turn_says_why_and_can_be_followed_by_another() {
 }
 
 #[test]
+fn a_failure_during_a_turn_does_not_end_it() {
+    let mut session = Session::start("one".into());
+    session.apply(Event::TurnStarted);
+    session.apply(Event::Failed("A hook blocked this.".into()));
+    assert_eq!(session.status(), &Status::Answering);
+
+    session.apply(FINISHED_ANSWER);
+    assert_eq!(session.status(), &Status::Ready);
+    assert_eq!(
+        entries(&session, 0),
+        [Entry::Failure("A hook blocked this.".into())]
+    );
+}
+
+#[test]
 fn an_ended_session_stays_ended() {
     let ended = Status::Ended {
         reason: "It stopped.".into(),

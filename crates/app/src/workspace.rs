@@ -7,7 +7,7 @@ use crate::{
 };
 use gpui_kit::{
     App, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement,
-    PathPromptOptions, Render, Styled, Subscription, Window, base::TextSelectionLayer, div,
+    PathPromptOptions, Render, Styled, Window, base::TextSelectionLayer, div,
     prelude::FluentBuilder,
 };
 use providers::Provider;
@@ -16,12 +16,7 @@ use std::{path::PathBuf, process, rc::Rc};
 struct Workspace {
     provider: Rc<Provider>,
     focus: FocusHandle,
-    open_folder: Option<OpenFolderView>,
-}
-
-struct OpenFolderView {
-    conversation: Entity<Conversation>,
-    _redraw_with_it: Subscription,
+    conversation: Option<Entity<Conversation>>,
 }
 
 impl Workspace {
@@ -31,14 +26,14 @@ impl Workspace {
         Self {
             provider: Rc::new(provider),
             focus,
-            open_folder: None,
+            conversation: None,
         }
     }
 
     fn can_change_folder(&self, cx: &App) -> bool {
-        self.open_folder
+        self.conversation
             .as_ref()
-            .is_none_or(|open| open.conversation.read(cx).is_unstarted())
+            .is_none_or(|conversation| conversation.read(cx).is_unstarted())
     }
 
     fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -69,12 +64,7 @@ impl Workspace {
             return;
         }
         let provider = self.provider.clone();
-        let conversation = cx.new(|cx| Conversation::new(provider, folder, window, cx));
-        let redraw_with_it = cx.observe(&conversation, |_, _, cx| cx.notify());
-        self.open_folder = Some(OpenFolderView {
-            conversation,
-            _redraw_with_it: redraw_with_it,
-        });
+        self.conversation = Some(cx.new(|cx| Conversation::new(provider, folder, window, cx)));
         cx.notify();
     }
 }
@@ -82,9 +72,9 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let title = self
-            .open_folder
+            .conversation
             .as_ref()
-            .map(|open| open.conversation.read(cx).folder_name());
+            .map(|conversation| conversation.read(cx).folder_name());
         div()
             .track_focus(&self.focus)
             .size_full()
@@ -99,8 +89,8 @@ impl Render for Workspace {
             })
             .child(TextSelectionLayer)
             .child(title_bar(title))
-            .map(|workspace| match &self.open_folder {
-                Some(open) => workspace.child(open.conversation.clone()),
+            .map(|workspace| match &self.conversation {
+                Some(conversation) => workspace.child(conversation.clone()),
                 None => workspace.child(folder_screen(self.provider.name())),
             })
     }

@@ -27,12 +27,47 @@ async fn a_crash_ends_the_session_and_offers_a_new_one(cx: &mut TestAppContext) 
     open_folder(window, &folder, cx);
 
     send("Crash", window, cx);
-    wait_until_shown(&["Crash", "Claude Code stopped: Out of memory"], window, cx).await;
+    let reason = "Claude Code stopped unexpectedly (exit status: 1). Its last warning or error was: Out of memory";
+    wait_until_shown(&["Crash", reason], window, cx).await;
 
     click("new-session", window, cx);
     wait_until_shown(&[], window, cx).await;
     send("Say hello", window, cx);
     wait_until_shown(&["Say hello", "Hello."], window, cx).await;
+}
+
+#[gpui_kit::test]
+async fn an_old_warning_is_not_blamed_for_a_kill(cx: &mut TestAppContext) {
+    let folder = Folder::new("killed");
+    let window = start(cx);
+    open_folder(window, &folder, cx);
+
+    send("Get killed", window, cx);
+    let reason = "Claude Code stopped unexpectedly (signal: 9 (SIGKILL)). Its last warning or error was: Ignoring 1 permissions.allow entry from .claude/settings.json";
+    wait_until_shown(&["Get killed", reason], window, cx).await;
+}
+
+#[gpui_kit::test]
+async fn a_message_a_hook_blocks_says_why(cx: &mut TestAppContext) {
+    let folder = Folder::new("blocked");
+    let window = start(cx);
+    open_folder(window, &folder, cx);
+
+    send("Skip the ticket", window, cx);
+    let blocked = [
+        "Skip the ticket",
+        "Failed",
+        "UserPromptSubmit operation blocked by hook:\nTickets only please",
+    ];
+    wait_until_shown(&blocked, window, cx).await;
+
+    send("Say hello", window, cx);
+    wait_until_shown(
+        &[&blocked[..], &["Say hello", "Hello."]].concat(),
+        window,
+        cx,
+    )
+    .await;
 }
 
 #[gpui_kit::test]

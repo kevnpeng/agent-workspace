@@ -1,14 +1,24 @@
-use serde::{Deserialize, Serialize};
+use serde::{
+    Deserialize, Deserializer, Serialize,
+    de::{DeserializeOwned, IgnoredAny},
+};
+use serde_json::Value;
 use session_model::{Event, StartedBy};
 
 const NOT_SIGNED_IN: &str =
     "Claude Code isn't signed in. Run `claude` in a terminal to sign in, then reopen Marimba.";
+const STOPPED_BY_A_HOOK: &str = "A hook stopped this turn.";
+const UNREADABLE_REPLY: &str = "Marimba couldn't read part of this reply.";
+const UNREADABLE_RESULT: &str = "Marimba couldn't read how this turn ended.";
+
+const REPEATED_REQUEST: &str = "\n\nOriginal prompt:";
 
 #[derive(Serialize)]
 struct UserMessage<'a> {
     r#type: &'static str,
     message: UserContent<'a>,
     priority: &'static str,
+    uuid: &'a str,
 }
 
 #[derive(Serialize)]
@@ -31,6 +41,11 @@ enum Message {
 #[serde(tag = "subtype", rename_all = "snake_case")]
 enum System {
     Init,
+    Informational {
+        content: String,
+        #[serde(default)]
+        prevent_continuation: bool,
+    },
     #[serde(other)]
     Other,
 }
@@ -38,8 +53,8 @@ enum System {
 #[derive(Deserialize)]
 struct Assistant {
     message: AssistantContent,
-    error: Option<String>,
-    parent_tool_use_id: Option<String>,
+    error: Option<IgnoredAny>,
+    parent_tool_use_id: Option<IgnoredAny>,
 }
 
 #[derive(Deserialize)]
@@ -60,24 +75,56 @@ enum Block {
 #[derive(Deserialize)]
 struct TurnResult {
     is_error: bool,
+    #[serde(default, deserialize_with = "if_readable")]
     result: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "if_readable")]
     errors: Vec<String>,
+    #[serde(default, deserialize_with = "if_readable")]
     api_error: Option<String>,
+    #[serde(default, deserialize_with = "if_readable")]
+    terminal_reason: Option<EndOfTurn>,
+    #[serde(default, deserialize_with = "if_readable")]
     origin: Option<Origin>,
+    user_message_uuid: Option<IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum EndOfTurn {
+    HookStopped,
+    #[serde(other)]
+    Other,
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 enum Origin {
-    Channel,
-    Peer,
-    TaskNotification,
+    Human,
     #[serde(other)]
     Other,
 }
 
-pub fn user_message(request: &str) -> String {
+#[derive(Deserialize)]
+struct Unreadable {
+    r#type: UnreadableType,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum UnreadableType {
+    Assistant,
+    Result,
+    #[serde(other)]
+    Other,
+}
+
+fn if_readable<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(
+    detail: D,
+) -> Result<T, D::Error> {
+    Ok(T::deserialize(Value::deserialize(detail)?).unwrap_or_default())
+}
+
+pub fn user_message(id: &str, request: &str) -> String {
     let message = UserMessage {
         r#type: "user",
         message: UserContent {
@@ -85,22 +132,46 @@ pub fn user_message(request: &str) -> String {
             content: request,
         },
         priority: "later",
+        uuid: id,
     };
     let mut line = serde_json::to_string(&message).expect("text is valid JSON");
     line.push('\n');
     line
 }
 
-pub fn events(line: &str) -> serde_json::Result<Vec<Event>> {
-    if !line.starts_with('{') {
-        return Ok(Vec::new());
+pub fn events(line: &str) -> Vec<Event> {
+    match serde_json::from_str(line) {
+        Ok(Message::System(System::Init)) => vec![Event::TurnStarted],
+        Ok(Message::System(System::Informational {
+            content,
+            prevent_continuation: true,
+        })) => vec![Event::Failed(without_the_request(&content).into())],
+        Ok(Message::Assistant(assistant)) => assistant.into_events(),
+        Ok(Message::Result(result)) => vec![result.event()],
+        Ok(Message::System(System::Informational { .. } | System::Other) | Message::Other) => {
+            Vec::new()
+        }
+        Err(_) => what_was_lost(line).into_iter().collect(),
     }
-    Ok(match serde_json::from_str(line)? {
-        Message::System(System::Init) => vec![Event::TurnStarted],
-        Message::Assistant(assistant) => assistant.into_events(),
-        Message::Result(result) => vec![result.event()],
-        Message::System(System::Other) | Message::Other => Vec::new(),
-    })
+}
+
+fn what_was_lost(line: &str) -> Option<Event> {
+    let Unreadable { r#type } = serde_json::from_str(line).ok()?;
+    match r#type {
+        UnreadableType::Assistant => Some(Event::Failed(UNREADABLE_REPLY.into())),
+        UnreadableType::Result => Some(Event::TurnEnded {
+            started_by: StartedBy::User,
+            outcome: Err(UNREADABLE_RESULT.into()),
+        }),
+        UnreadableType::Other => None,
+    }
+}
+
+fn without_the_request(reason: &str) -> &str {
+    reason
+        .split_once(REPEATED_REQUEST)
+        .map_or(reason, |(reason, _)| reason)
+        .trim_end()
 }
 
 impl Assistant {
@@ -125,14 +196,14 @@ impl Assistant {
 
 impl TurnResult {
     fn event(&self) -> Event {
-        let started_by = match self.origin {
-            Some(Origin::Channel | Origin::Peer | Origin::TaskNotification) => StartedBy::Agent,
-            Some(Origin::Other) | None => StartedBy::User,
+        let started_by = match (&self.user_message_uuid, &self.origin) {
+            (Some(_), _) | (None, Some(Origin::Human) | None) => StartedBy::User,
+            (None, Some(Origin::Other)) => StartedBy::Agent,
         };
-        let outcome = if self.is_error {
-            Err(self.why_it_failed().into())
-        } else {
-            Ok(())
+        let outcome = match self.terminal_reason {
+            Some(EndOfTurn::HookStopped) => Err(STOPPED_BY_A_HOOK.into()),
+            Some(EndOfTurn::Other) | None if self.is_error => Err(self.why_it_failed().into()),
+            Some(EndOfTurn::Other) | None => Ok(()),
         };
         Event::TurnEnded {
             started_by,
@@ -157,124 +228,4 @@ impl TurnResult {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_request_is_one_line_and_waits_for_its_own_turn() {
-        assert_eq!(
-            user_message("say \"hi\"\nthen stop"),
-            concat!(
-                r#"{"type":"user","message":{"role":"user","content":"say \"hi\"\nthen stop"},"priority":"later"}"#,
-                "\n"
-            )
-        );
-    }
-
-    #[test]
-    fn replies_come_from_the_text_the_main_agent_wrote() {
-        for (line, expected) in [
-            (
-                r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Hello"}]},"parent_tool_use_id":null}"#,
-                vec![Event::Replied("Hello".into())],
-            ),
-            (
-                r#"{"type":"assistant","message":{"content":[{"type":"text","text":"One"},{"type":"tool_use","id":"a","name":"Bash","input":{}},{"type":"text","text":"Two"}]}}"#,
-                vec![Event::Replied("One".into()), Event::Replied("Two".into())],
-            ),
-            (
-                r#"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":""},{"type":"text","text":" \n"}]}}"#,
-                vec![],
-            ),
-            (
-                r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Found it"}]},"parent_tool_use_id":"toolu_1"}"#,
-                vec![],
-            ),
-        ] {
-            assert_eq!(events(line).expect("the line is valid"), expected, "{line}");
-        }
-    }
-
-    #[test]
-    fn a_result_ends_the_turn_that_asked_for_it() {
-        for (line, started_by) in [
-            (r#"{"type":"result","is_error":false}"#, StartedBy::User),
-            (
-                r#"{"type":"result","is_error":false,"origin":{"kind":"human"}}"#,
-                StartedBy::User,
-            ),
-            (
-                r#"{"type":"result","is_error":false,"origin":{"kind":"something-new"}}"#,
-                StartedBy::User,
-            ),
-            (
-                r#"{"type":"result","is_error":false,"origin":{"kind":"task-notification","runId":"a"}}"#,
-                StartedBy::Agent,
-            ),
-        ] {
-            let outcome = Ok(());
-            assert_eq!(
-                events(line).expect("the line is valid"),
-                [Event::TurnEnded {
-                    started_by,
-                    outcome
-                }],
-                "{line}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_failure_is_told_once_with_its_reason() {
-        let repeated = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Busy"}]},"error":"server_error"}"#;
-        assert_eq!(events(repeated).expect("the line is valid"), []);
-        for (line, reason) in [
-            (
-                r#"{"type":"result","subtype":"success","is_error":true,"result":"Busy"}"#,
-                "Busy",
-            ),
-            (
-                r#"{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["One","Two"]}"#,
-                "One\nTwo",
-            ),
-            (
-                r#"{"type":"result","subtype":"error_during_execution","is_error":true,"errors":[]}"#,
-                "Claude Code couldn't finish this turn.",
-            ),
-            (
-                r#"{"type":"result","subtype":"success","is_error":true,"api_error":"no_credential","result":"Not logged in"}"#,
-                NOT_SIGNED_IN,
-            ),
-        ] {
-            let started_by = StartedBy::User;
-            let outcome = Err(reason.into());
-            assert_eq!(
-                events(line).expect("the line is valid"),
-                [Event::TurnEnded {
-                    started_by,
-                    outcome
-                }],
-                "{line}"
-            );
-        }
-    }
-
-    #[test]
-    fn only_a_message_we_rely_on_has_to_be_readable() {
-        for line in [
-            "",
-            "A hook printed this",
-            r#"{"type":"rate_limit_event","rate_limit_info":{}}"#,
-            r#"{"type":"system","subtype":"hook_started"}"#,
-        ] {
-            assert_eq!(events(line).expect("the line is skipped"), [], "{line}");
-        }
-        assert_eq!(
-            events(r#"{"type":"system","subtype":"init"}"#).expect("the line is valid"),
-            [Event::TurnStarted]
-        );
-        for line in [r#"{"type":"result"}"#, r#"{"type":"assistant","#] {
-            assert!(events(line).is_err(), "{line}");
-        }
-    }
-}
+mod tests;
