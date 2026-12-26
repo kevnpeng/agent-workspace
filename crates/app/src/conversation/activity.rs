@@ -159,7 +159,6 @@ fn line(verb: &'static str, target: Target, outcome: Outcome) -> Div {
                 .test_text(word),
         ),
         Outcome::Lines { added, removed } => line
-            .typography(theme::CODE)
             .children((added > 0).then(|| lines(format!("+{added}"), theme::ADDED)))
             .children((removed > 0).then(|| lines(format!("−{removed}"), theme::REMOVED))),
     }
@@ -168,6 +167,7 @@ fn line(verb: &'static str, target: Target, outcome: Outcome) -> Div {
 fn lines(amount: String, colour: gpui_kit::Rgba) -> impl gpui_kit::IntoElement {
     div()
         .flex_none()
+        .typography(theme::CODE)
         .text_color(colour)
         .child(amount.clone())
         .test_text(amount)
