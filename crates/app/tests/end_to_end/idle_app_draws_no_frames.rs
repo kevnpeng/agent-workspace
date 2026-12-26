@@ -1,3 +1,4 @@
+use crate::driver::{Folder, open_folder, send, start, wait_until_shown};
 use gpui_kit::{TestAppContext, VisualTestContext};
 use std::time::Duration;
 
@@ -5,16 +6,37 @@ const HOUR: Duration = Duration::from_secs(60 * 60);
 
 #[gpui_kit::test]
 fn an_idle_app_draws_no_frames(cx: &mut TestAppContext) {
-    cx.update(app::start);
-    cx.run_until_parked();
-    let [window] = cx.windows()[..] else {
-        panic!("the app should open one window");
-    };
-    let cx = &mut VisualTestContext::from_window(window, cx);
-    assert!(frames_drawn(cx) > 0, "the window never drew");
+    let window = start(cx);
+    assert_idle(&mut VisualTestContext::from_window(window, cx));
+}
 
+#[gpui_kit::test]
+async fn an_idle_conversation_draws_no_frames(cx: &mut TestAppContext) {
+    let folder = Folder::new("idle");
+    let window = start(cx);
+    open_folder(window, &folder, cx);
+    assert_idle(&mut VisualTestContext::from_window(window, cx));
+
+    send("Say hello", window, cx);
+    wait_until_shown(&["Say hello", "Hello."], window, cx).await;
+    assert_idle(&mut VisualTestContext::from_window(window, cx));
+}
+
+#[gpui_kit::test]
+async fn a_turn_draws_no_frames_until_something_arrives(cx: &mut TestAppContext) {
+    let folder = Folder::new("waiting");
+    let window = start(cx);
+    open_folder(window, &folder, cx);
+    send("Keep working", window, cx);
+    wait_until_shown(&["Keep working", "Working on it.", "Working"], window, cx).await;
+    assert_idle(&mut VisualTestContext::from_window(window, cx));
+}
+
+fn assert_idle(cx: &mut VisualTestContext) {
+    assert!(frames_drawn(cx) > 0, "the window never drew");
     cx.update(|window, _| window.activate_window());
     cx.run_until_parked();
+    deliver_requested_frames(cx);
     assert_idle_for_an_hour(cx, "active");
     cx.deactivate_window();
     assert_idle_for_an_hour(cx, "inactive");
@@ -31,6 +53,11 @@ fn assert_idle_for_an_hour(cx: &mut VisualTestContext, window_state: &str) {
         !timers_are_waiting(cx),
         "a timer keeps running while the window is {window_state}"
     );
+}
+
+fn deliver_requested_frames(cx: &mut VisualTestContext) {
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    cx.run_until_parked();
 }
 
 fn frames_drawn(cx: &mut VisualTestContext) -> u64 {

@@ -33,7 +33,7 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 
 ## Rules checked by tools
 
-`cargo xtask check` runs every check, on your machine and in CI, except the pull request title and description checks, which only run in CI. Some rules have no code to check yet, so add each check in the same pull request as the first code it applies to.
+`cargo xtask check` runs every check, on your machine and in CI, except the pull request title and description checks, which only run in CI.
 
 | Rule | Check |
 |---|---|
@@ -62,17 +62,12 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 
 Start the description with one or two sentences on what the pull request does. Then use these sections, in this order:
 
-| Section | Required | Holds |
-|---|---|---|
-| `## What changed` | Yes | What's different for the user or the codebase |
-| `## Screenshots` | Yes | The change on screen, or "Nothing visible changed" |
-| `## Limits` | Only if there are any | What doesn't work yet, and risks |
-| `## Testing` | Yes | What was checked, and what wasn't |
+- `## What changed`: what's different for the user or the codebase.
+- `## Screenshots`: every visible change, with before and after for an existing screen, or "Nothing visible changed". This repo is public, so keep private projects and conversations out.
+- `## Limits`: what doesn't work yet, risks, and any steps needed to merge. Leave it out if there are none.
+- `## Testing`: what you checked, and what you didn't.
 
-- Include a screenshot of every visible change, with before and after if it changes an existing screen. Put `![What it shows](./after.png)` under `## Screenshots`, and pass the same path to `gh pr create` or `gh pr edit` with `--attach ./after.png`. This needs `gh` 2.99 or later.
-- This repo is public. Keep private projects and conversations out of screenshots.
-- Describe the result, not how you got there. Leave out bugs fixed along the way, repeat test runs and timings.
-- Give each bullet one point, with no bold lead-in.
+Describe the result, not how you got there. To attach a screenshot, put `![What it shows](./after.png)` in its section and pass `--attach ./after.png` to `gh`.
 
 ## Threads and memory
 
