@@ -1,5 +1,9 @@
 use crate::{project_files, report};
-use std::{ffi::OsStr, fs, path::PathBuf};
+use std::{
+    ffi::OsStr,
+    fs,
+    path::{Path, PathBuf},
+};
 
 const ALLOWED: [(&str, &[&str]); 5] = [
     ("agent-core", &["platform", "session-model"]),
@@ -19,6 +23,7 @@ pub fn check() -> Result<(), String> {
         .map_err(|error| format!("couldn't read Cargo.lock: {error}"))?;
     let mut problems = forbidden_dependencies(&lockfile);
     problems.extend(outside_packages_with_our_names(&lockfile));
+    problems.extend(missing_crates(&lockfile));
     problems.extend(crates_outside_the_workspace(
         &lockfile,
         &project_files::list()?,
@@ -53,24 +58,38 @@ fn outside_packages_with_our_names(lockfile: &str) -> Vec<String> {
         .collect()
 }
 
+fn missing_crates(lockfile: &str) -> Vec<String> {
+    ALLOWED
+        .iter()
+        .filter(|(name, _)| our_crates(lockfile).all(|ours| ours.name != *name))
+        .map(|(name, _)| {
+            format!(
+                "{name}: add this crate to the workspace, or remove it from `dependencies::ALLOWED`"
+            )
+        })
+        .collect()
+}
+
 fn crates_outside_the_workspace(lockfile: &str, files: &[PathBuf]) -> Vec<String> {
     files
         .iter()
         .filter(|path| path.file_name() == Some(OsStr::new("Cargo.toml")))
-        .filter_map(|path| {
-            path.parent()?
-                .file_name()?
-                .to_str()
-                .map(|name| (path, name))
-        })
-        .filter(|(_, name)| our_crates(lockfile).all(|ours| ours.name != *name))
-        .map(|(path, _)| {
+        .filter(|path| *path != Path::new("Cargo.toml"))
+        .filter(|path| our_crates(lockfile).all(|ours| **path != manifest(ours.name)))
+        .map(|path| {
             format!(
-                "{}: add this crate to the workspace, under its folder's name",
+                "{}: put this crate in the workspace, in `crates` under its own name",
                 path.display()
             )
         })
         .collect()
+}
+
+fn manifest(crate_name: &str) -> PathBuf {
+    match crate_name {
+        "xtask" => PathBuf::from("xtask/Cargo.toml"),
+        name => PathBuf::from(format!("crates/{name}/Cargo.toml")),
+    }
 }
 
 fn our_crates(lockfile: &str) -> impl Iterator<Item = Crate<'_>> {
@@ -159,16 +178,36 @@ source = "git+https://example.com/zzz"
     }
 
     #[test]
-    fn every_crate_is_in_the_workspace() {
+    fn every_allowed_crate_exists() {
+        let fix = "add this crate to the workspace, or remove it from `dependencies::ALLOWED`";
+        assert_eq!(
+            missing_crates(LOCKFILE),
+            [format!("providers: {fix}"), format!("session-model: {fix}")]
+        );
+    }
+
+    #[test]
+    fn every_crate_is_in_the_workspace_under_its_own_name() {
         let files = [
             "Cargo.toml",
+            "crates/another/Cargo.toml",
             "crates/platform/Cargo.toml",
-            "fuzz/Cargo.toml",
+            "crates/platform/platform/Cargo.toml",
+            "crates/providers/Cargo.toml",
+            "platform/Cargo.toml",
+            "tools/platform/Cargo.toml",
+            "xtask/Cargo.toml",
         ]
         .map(PathBuf::from);
+        let fix = "put this crate in the workspace, in `crates` under its own name";
         assert_eq!(
             crates_outside_the_workspace(LOCKFILE, &files),
-            ["fuzz/Cargo.toml: add this crate to the workspace, under its folder's name"]
+            [
+                format!("crates/platform/platform/Cargo.toml: {fix}"),
+                format!("crates/providers/Cargo.toml: {fix}"),
+                format!("platform/Cargo.toml: {fix}"),
+                format!("tools/platform/Cargo.toml: {fix}"),
+            ]
         );
     }
 }
