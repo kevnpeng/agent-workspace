@@ -33,7 +33,7 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 
 ## Rules checked by tools
 
-`cargo xtask check` runs every check, on your machine and in CI, except the pull request title check, which only runs in CI.
+`cargo xtask check` runs every check, on your machine and in CI, except the pull request title and description checks, which only run in CI.
 
 | Rule | Check |
 |---|---|
@@ -44,6 +44,7 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 | No file, folder or module called `util`, `utils`, `helper`, `helpers`, `common` or `misc`, or ending in one of those words, such as `string_utils`. No source file over 400 lines. | Custom check |
 | Every direct dependency is on the allowlist in `xtask/src/dependencies.rs`. Ask the user before adding one. | Dependency check |
 | Pull request titles are [conventional commits](https://www.conventionalcommits.org/en/v1.0.0/), such as `feat(app): open an empty window`. The title becomes the commit on `main`. | `.github/workflows/pr-title.yml` |
+| Pull request descriptions are 200 words at most, and use the sections in [Pull requests](#pull-requests) | `.github/workflows/pr-description.yml` |
 
 - Set shared lints to `forbid`. `deny` can be bypassed with `#[expect]`.
 - Every crate uses the shared lints. If it has its own `clippy.toml`, repeat the root one in it, since it replaces that file instead of adding to it.
@@ -56,6 +57,17 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 - Code, tests and checks don't read this repo's docs or depend on them.
 - Turn outside data, such as CLI output, into our own types where it enters the app. Don't pass raw data further in.
 - Delete unused code, and don't build for needs we don't have yet.
+
+## Pull requests
+
+Start the description with one or two sentences on what the pull request does. Then use these sections, in this order:
+
+- `## What changed`: what's different for the user or the codebase.
+- `## Screenshots`: every visible change, with before and after for an existing screen, or "Nothing visible changed". This repo is public, so keep private projects and conversations out.
+- `## Limits`: what doesn't work yet, risks, and any steps needed to merge. Leave it out if there are none.
+- `## Testing`: what you checked, and what you didn't.
+
+Describe the result, not how you got there. To attach a screenshot, put `![What it shows](./after.png)` in its section and pass `--attach ./after.png` to `gh`.
 
 ## Threads and memory
 
