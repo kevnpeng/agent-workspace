@@ -42,7 +42,7 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 | Crates only depend on what the table above allows, and only `app` uses GPUI | Dependency check |
 | Only `providers` checks which provider it's dealing with. Other code asks what the adapter supports. | Custom check |
 | No file, folder or module called `util`, `utils`, `helper`, `helpers`, `common` or `misc`, or ending in one of those words, such as `string_utils`. No source file over 400 lines. | Custom check |
-| Every direct dependency is on an allowlist. Ask the user before adding one. | Dependency check |
+| Every direct dependency is on the allowlist in `xtask/src/dependencies.rs`. Ask the user before adding one. | Dependency check |
 | Every numbered PRD requirement has an end-to-end test in a file named after it, such as `r12_checkpoints.rs`. Don't renumber the PRD. | Custom check |
 
 - Set shared lints to `forbid`. `deny` can be bypassed with `#[expect]`.

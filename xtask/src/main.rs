@@ -1,4 +1,5 @@
 mod comments;
+mod dependencies;
 mod naming;
 mod project_files;
 mod shared_lints;
@@ -29,6 +30,7 @@ fn main() -> ExitCode {
 fn check() -> bool {
     let results = [
         ("source rules", source_rules::check()),
+        ("dependencies", dependencies::check()),
         ("formatting", cargo(&["fmt", "--all", "--check"])),
         (
             "lints",
