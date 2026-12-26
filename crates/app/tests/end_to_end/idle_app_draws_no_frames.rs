@@ -32,6 +32,20 @@ async fn a_turn_draws_no_frames_until_something_arrives(cx: &mut TestAppContext)
     assert_idle(&mut VisualTestContext::from_window(window, cx));
 }
 
+#[gpui_kit::test]
+async fn an_approval_draws_no_frames_while_it_waits(cx: &mut TestAppContext) {
+    let folder = Folder::new("idle-approval");
+    let window = start(cx);
+    open_folder(window, &folder, cx);
+    send("Ask to read a.md", window, cx);
+    let asking = [
+        &["Ask to read a.md", "Read", "a.md", "waiting"][..],
+        &["Read\u{a0}", "a.md", "?", "Deny", "Allow once"],
+    ];
+    wait_until_shown(&asking.concat(), window, cx).await;
+    assert_idle(&mut VisualTestContext::from_window(window, cx));
+}
+
 fn assert_idle(cx: &mut VisualTestContext) {
     assert!(frames_drawn(cx) > 0, "the window never drew");
     cx.update(|window, _| window.activate_window());

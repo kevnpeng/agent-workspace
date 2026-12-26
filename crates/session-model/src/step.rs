@@ -27,6 +27,7 @@ pub enum StepResult {
     Done,
     Changed(FileChange),
     Failed,
+    Denied,
     Stopped,
 }
 
@@ -53,5 +54,6 @@ pub struct Step {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StepState {
     Running,
+    Waiting,
     Ended(StepResult),
 }

@@ -12,6 +12,7 @@ pub enum Entry {
     Look(Look),
     Step(Step),
     MemoryChange(MemoryChange),
+    Stopped,
     Failure(Arc<str>),
 }
 
@@ -36,10 +37,10 @@ impl Look {
         });
     }
 
-    pub(crate) fn end(&mut self, step: &Arc<str>, result: StepResult) {
-        let ended = self.tries.iter_mut().find(|tried| tried.step == *step);
-        if let Some(ended) = ended {
-            ended.state = StepState::Ended(result);
+    pub(crate) fn change(&mut self, step: &Arc<str>, state: StepState) {
+        let changed = self.tries.iter_mut().find(|tried| tried.step == *step);
+        if let Some(changed) = changed {
+            changed.state = state;
         }
     }
 
@@ -71,23 +72,40 @@ impl Look {
             .any(|tried| tried.state == StepState::Running)
     }
 
+    pub fn is_waiting(&self) -> bool {
+        self.tries
+            .iter()
+            .any(|tried| tried.state == StepState::Waiting)
+    }
+
     pub fn failed(&self) -> usize {
+        self.targets_where_every_try(|state| match state {
+            StepState::Ended(StepResult::Failed | StepResult::Denied | StepResult::Stopped) => true,
+            StepState::Running
+            | StepState::Waiting
+            | StepState::Ended(StepResult::Done | StepResult::Changed(_)) => false,
+        })
+    }
+
+    pub fn denied(&self) -> usize {
+        self.targets_where_every_try(|state| *state == StepState::Ended(StepResult::Denied))
+    }
+
+    pub fn stopped(&self) -> usize {
+        self.targets_where_every_try(|state| *state == StepState::Ended(StepResult::Stopped))
+    }
+
+    fn targets_where_every_try(&self, is_in: impl Fn(&StepState) -> bool) -> usize {
         let files = self.files().into_iter().cloned().map(Target::File);
         let patterns = self.patterns().into_iter().cloned().map(Target::Pattern);
         files
             .chain(patterns)
-            .filter(|target| self.every_try_failed(target))
-            .count()
-    }
-
-    fn every_try_failed(&self, target: &Target) -> bool {
-        self.tries
-            .iter()
-            .filter(|tried| tried.target == *target)
-            .all(|tried| match tried.state {
-                StepState::Ended(StepResult::Failed | StepResult::Stopped) => true,
-                StepState::Running
-                | StepState::Ended(StepResult::Done | StepResult::Changed(_)) => false,
+            .filter(|target| {
+                self.tries
+                    .iter()
+                    .filter(|tried| tried.target == *target)
+                    .all(|tried| is_in(&tried.state))
             })
+            .count()
     }
 }

@@ -1,5 +1,5 @@
 use serde::{
-    Deserialize, Deserializer,
+    Deserialize, Deserializer, Serialize,
     de::{DeserializeOwned, IgnoredAny},
 };
 use serde_json::Value;
@@ -12,6 +12,10 @@ pub enum Message {
     User(User),
     StreamEvent(Partial),
     Result(TurnResult),
+    ControlRequest(Question),
+    ControlCancelRequest {
+        request_id: String,
+    },
     ConversationReset,
     #[serde(other)]
     Other,
@@ -79,6 +83,109 @@ pub struct User {
     pub parent_tool_use_id: Option<IgnoredAny>,
     #[serde(default)]
     pub tool_use_result: Value,
+    #[serde(default, deserialize_with = "if_readable")]
+    pub tool_result_meta: Vec<ResultMeta>,
+}
+
+#[derive(Deserialize)]
+pub struct ResultMeta {
+    pub id: String,
+    pub permission_decision: Option<Decision>,
+    pub call_ended: Option<CallEnd>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "decision", rename_all = "snake_case")]
+pub enum Decision {
+    Reject,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallEnd {
+    StoppedBeforeRun,
+    StoppedDuringRun,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Deserialize)]
+pub struct Question {
+    pub request_id: String,
+    pub request: Request,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "subtype", rename_all = "snake_case")]
+pub enum Request {
+    CanUseTool(ToolRequest),
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Deserialize)]
+pub struct ToolRequest {
+    pub tool_name: String,
+    pub input: Value,
+    pub tool_use_id: String,
+    #[serde(default, deserialize_with = "if_readable")]
+    pub permission_suggestions: Vec<Permission>,
+    #[serde(default)]
+    pub suppress_always_allow_rule: bool,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Permission {
+    AddRules {
+        rules: Vec<Rule>,
+        behavior: Behavior,
+        destination: Destination,
+    },
+    SetMode {
+        mode: Mode,
+        destination: Destination,
+    },
+    AddDirectories {
+        directories: Vec<String>,
+        destination: Destination,
+    },
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rule {
+    pub tool_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rule_content: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Behavior {
+    Allow,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Mode {
+    AcceptEdits,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Destination {
+    Session,
+    #[serde(other)]
+    Other,
 }
 
 #[derive(Deserialize)]
@@ -150,6 +257,8 @@ pub struct TurnResult {
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EndOfTurn {
+    AbortedStreaming,
+    AbortedTools,
     HookStopped,
     #[serde(other)]
     Other,
@@ -167,12 +276,14 @@ pub enum Origin {
 pub struct Unreadable {
     pub r#type: UnreadableType,
     pub parent_tool_use_id: Option<IgnoredAny>,
+    pub request_id: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UnreadableType {
     Assistant,
+    ControlRequest,
     Result,
     #[serde(other)]
     Other,

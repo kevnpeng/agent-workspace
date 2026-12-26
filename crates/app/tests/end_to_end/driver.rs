@@ -1,6 +1,6 @@
 use gpui_kit::{
-    AnyWindowHandle, AppContext, Modifiers, Pixels, ScrollDelta, ScrollEvent, TestAppContext,
-    VisualTestContext,
+    AnyWindowHandle, AppContext, Modifiers, MouseDownEvent, MouseUpEvent, Pixels, Point,
+    ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
     base::test_support::texts,
     point, px,
     test::{TestAppContextExt, TestQueryExt, TestWindowExt},
@@ -126,7 +126,8 @@ pub fn can_send(window: AnyWindowHandle, cx: &mut TestAppContext) -> bool {
     cx.run_until_parked();
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
-        window.find("send").disabled() != Some(true)
+        let send = window.try_find("send");
+        send.is_some_and(|send| send.disabled() != Some(true))
     })
     .expect("the window is open")
 }
@@ -173,16 +174,33 @@ pub fn unsent_message(window: AnyWindowHandle, cx: &mut TestAppContext) -> Strin
 }
 
 pub fn click_text(text: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
+    let position = first_letter(text, window, cx);
     let mut cx = VisualTestContext::from_window(window, cx);
-    let start_of_text = cx.update(|window, _| {
-        texts(window)
-            .iter()
-            .find(|shown| shown.text() == text)
-            .expect("the text is shown")
-            .bounds()
-            .origin
+    cx.simulate_mouse_move(position, None, Modifiers::none());
+    cx.simulate_click(position, Modifiers::none());
+}
+
+pub fn double_click_text(text: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
+    let position = first_letter(text, window, cx);
+    click_text(text, window, cx);
+    let mut cx = VisualTestContext::from_window(window, cx);
+    cx.simulate_event(MouseDownEvent {
+        position,
+        click_count: 2,
+        ..MouseDownEvent::default()
     });
-    let first_letter = start_of_text + point(px(5.), px(10.));
-    cx.simulate_mouse_move(first_letter, None, Modifiers::none());
-    cx.simulate_click(first_letter, Modifiers::none());
+    cx.simulate_event(MouseUpEvent {
+        position,
+        click_count: 2,
+        ..MouseUpEvent::default()
+    });
+}
+
+fn first_letter(text: &str, window: AnyWindowHandle, cx: &mut TestAppContext) -> Point<Pixels> {
+    cx.update_window(window, |_, window, _| {
+        let shown = texts(window);
+        let shown = shown.iter().find(|shown| shown.text() == text);
+        shown.expect("the text is shown").bounds().origin + point(px(5.), px(10.))
+    })
+    .expect("the window is open")
 }

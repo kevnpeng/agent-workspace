@@ -32,22 +32,43 @@ pub fn look(look: &Look) -> Div {
             )),
         ),
     };
-    let outcome = match (look.failed(), look.files().len() + look.patterns().len()) {
-        (0, _) => Outcome::Unremarkable,
-        (_, 1) => Outcome::Word("failed".into()),
-        (failed, _) => Outcome::Word(format!("{failed} failed").into()),
+    line(verb, subject, look_outcome(look))
+}
+
+fn look_outcome(look: &Look) -> Outcome {
+    if look.is_waiting() {
+        return Outcome::Word("waiting".into());
+    }
+    let failed = look.failed();
+    let problem = if look.denied() == failed {
+        "denied"
+    } else if look.stopped() == failed {
+        "stopped"
+    } else {
+        "failed"
     };
-    line(verb, subject, outcome)
+    match (failed, look.files().len() + look.patterns().len()) {
+        (0, _) => Outcome::Unremarkable,
+        (_, 1) => Outcome::Word(problem.into()),
+        (failed, _) => Outcome::Word(format!("{failed} {problem}").into()),
+    }
 }
 
 pub fn step(Step { work, state }: &Step) -> Div {
-    let Verbs { doing, did, tried } = verbs(work);
+    let Verbs {
+        doing,
+        did,
+        tried,
+        asked,
+    } = verbs(work);
     let (verb, outcome) = match state {
         StepState::Running => (doing, if_delegated(work, "running")),
+        StepState::Waiting => (asked, Outcome::Word("waiting".into())),
         StepState::Ended(StepResult::Done) => (did, if_delegated(work, "done")),
         StepState::Ended(StepResult::Changed(change)) => return changed(change),
+        StepState::Ended(StepResult::Denied) => (asked, Outcome::Word("denied".into())),
         StepState::Ended(StepResult::Failed) => (tried, Outcome::Word("failed".into())),
-        StepState::Ended(StepResult::Stopped) => (tried, Outcome::Word("stopped".into())),
+        StepState::Ended(StepResult::Stopped) => (asked, Outcome::Word("stopped".into())),
     };
     line(verb, subject(work), outcome)
 }
@@ -88,18 +109,24 @@ struct Verbs {
     doing: &'static str,
     did: &'static str,
     tried: &'static str,
+    asked: &'static str,
 }
 
 fn verbs(work: &Work) -> Verbs {
-    let (doing, did, tried) = match work {
-        Work::Edit(_) => ("Editing", "Edited", "Edit"),
-        Work::Write(_) => ("Writing", "Wrote", "Write"),
-        Work::Run(_) => ("Running", "Ran", "Ran"),
-        Work::Delegate(_) => ("Subagent", "Subagent", "Subagent"),
-        Work::Fetch(_) => ("Fetching", "Fetched", "Fetch"),
-        Work::UseTool(_) => ("Using", "Used", "Use"),
+    let (doing, did, tried, asked) = match work {
+        Work::Edit(_) => ("Editing", "Edited", "Edit", "Edit"),
+        Work::Write(_) => ("Writing", "Wrote", "Write", "Write"),
+        Work::Run(_) => ("Running", "Ran", "Ran", "Run"),
+        Work::Delegate(_) => ("Subagent", "Subagent", "Subagent", "Subagent"),
+        Work::Fetch(_) => ("Fetching", "Fetched", "Fetch", "Fetch"),
+        Work::UseTool(_) => ("Using", "Used", "Use", "Use"),
     };
-    Verbs { doing, did, tried }
+    Verbs {
+        doing,
+        did,
+        tried,
+        asked,
+    }
 }
 
 fn subject(work: &Work) -> Subject {

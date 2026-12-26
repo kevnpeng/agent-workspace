@@ -9,6 +9,19 @@ use std::{
 pub struct ProjectFolder(PathBuf);
 
 #[derive(Deserialize)]
+struct Replaced {
+    old_string: String,
+    new_string: String,
+    #[serde(default)]
+    replace_all: bool,
+}
+
+#[derive(Deserialize)]
+struct Written {
+    content: String,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Launched {
     #[serde(default)]
@@ -62,10 +75,39 @@ pub fn action(tool: &str, input: &Value, folder: &ProjectFolder) -> Action {
     known.unwrap_or_else(|| Action::Work(Work::UseTool(tool.into())))
 }
 
-pub fn result(is_error: bool, details: &Value, folder: &ProjectFolder) -> Option<StepResult> {
-    if is_error {
-        return Some(StepResult::Failed);
+pub fn details(tool: &str, input: &Value) -> Option<Arc<str>> {
+    let change = match tool {
+        "Edit" => field(input, |replaced: Replaced| replaced.to_text()),
+        "Write" => field(input, |written: Written| marked('+', &written.content)),
+        _ => None,
+    };
+    change
+        .map(Arc::from)
+        .or_else(|| everything_except(not_worth_repeating(tool), input))
+}
+
+fn not_worth_repeating(tool: &str) -> &'static [&'static str] {
+    match tool {
+        "Read" => &["file_path", "limit", "offset"],
+        "NotebookEdit" => &["notebook_path"],
+        "Glob" | "Grep" => &["pattern"],
+        "WebSearch" => &["query"],
+        "WebFetch" => &["url", "prompt"],
+        "Bash" => &["command", "description", "timeout"],
+        _ => &[],
     }
+}
+
+fn everything_except(names: &[&str], input: &Value) -> Option<Arc<str>> {
+    let mut rest = input.clone();
+    if let Some(fields) = rest.as_object_mut() {
+        fields.retain(|name, _| !names.contains(&name.as_str()));
+    }
+    let rest = format!("{rest:#}");
+    (rest != "{}").then(|| rest.into())
+}
+
+pub fn result(details: &Value, folder: &ProjectFolder) -> Option<StepResult> {
     let runs_in_the_background = field(details, |launched: Launched| {
         launched.is_async || launched.background_task_id.is_some()
     });
@@ -78,6 +120,21 @@ pub fn result(is_error: bool, details: &Value, folder: &ProjectFolder) -> Option
 
 fn field<T: DeserializeOwned, R>(value: &Value, read: impl FnOnce(T) -> R) -> Option<R> {
     T::deserialize(value).ok().map(read)
+}
+
+fn marked(mark: char, text: &str) -> String {
+    let lines: Vec<_> = text.lines().map(|line| format!("{mark}{line}")).collect();
+    lines.join("\n")
+}
+
+impl Replaced {
+    fn to_text(&self) -> String {
+        let scope = self.replace_all.then(|| "Everywhere in the file:".into());
+        let changes = [marked('-', &self.old_string), marked('+', &self.new_string)];
+        let changes = changes.into_iter().filter(|lines| !lines.is_empty());
+        let text: Vec<_> = scope.into_iter().chain(changes).collect();
+        text.join("\n")
+    }
 }
 
 impl Changed {
@@ -203,7 +260,7 @@ mod tests {
             (overwritten, "b.ts", ChangeKind::Edited, 0, 1),
         ] {
             assert_eq!(
-                result(false, &details, &folder()),
+                result(&details, &folder()),
                 Some(StepResult::Changed(FileChange {
                     file: file.into(),
                     kind,
@@ -216,19 +273,14 @@ mod tests {
 
     #[test]
     fn a_step_in_the_background_has_not_ended() {
-        for (is_error, details, expected) in [
-            (
-                false,
-                json!({"isAsync": true, "status": "async_launched"}),
-                None,
-            ),
-            (false, json!({"stdout": "", "backgroundTaskId": "b1"}), None),
-            (false, json!({"stdout": "ok"}), Some(StepResult::Done)),
-            (false, json!("plain text"), Some(StepResult::Done)),
-            (false, Value::Null, Some(StepResult::Done)),
-            (true, json!("Error: Exit code 1"), Some(StepResult::Failed)),
+        for (details, expected) in [
+            (json!({"isAsync": true, "status": "async_launched"}), None),
+            (json!({"stdout": "", "backgroundTaskId": "b1"}), None),
+            (json!({"stdout": "ok"}), Some(StepResult::Done)),
+            (json!("plain text"), Some(StepResult::Done)),
+            (Value::Null, Some(StepResult::Done)),
         ] {
-            assert_eq!(result(is_error, &details, &folder()), expected, "{details}");
+            assert_eq!(result(&details, &folder()), expected, "{details}");
         }
     }
 }

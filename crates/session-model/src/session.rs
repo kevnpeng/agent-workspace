@@ -1,6 +1,7 @@
 use crate::{
+    approval::{Answer, Approval},
     entry::{Entry, Look},
-    event::{Event, StartedBy},
+    event::{Event, Outcome, StartedBy},
     step::{Action, Step, StepResult, StepState},
 };
 use std::{mem, sync::Arc};
@@ -10,6 +11,7 @@ pub struct Session {
     entries: Vec<Entry>,
     requests: usize,
     running_steps: Vec<RunningStep>,
+    approvals: Vec<Approval>,
     status: Status,
 }
 
@@ -33,6 +35,7 @@ impl Session {
             entries: Vec::new(),
             requests: 0,
             running_steps: Vec::new(),
+            approvals: Vec::new(),
             status: Status::Answering,
         };
         session.ask(request);
@@ -65,6 +68,15 @@ impl Session {
             Event::Failed(reason) => self.settle_and_push(Entry::Failure(reason)),
             Event::StepStarted { id, action } => self.start_step(id, action),
             Event::StepEnded { id, result } => self.end_step(&id, result),
+            Event::ApprovalRequested(approval) => {
+                let first_changed = self.change_step(&approval.step, StepState::Waiting);
+                self.approvals.push(approval);
+                first_changed
+            }
+            Event::ApprovalWithdrawn { id } => match self.take_approval(&id) {
+                Some(approval) => self.change_step(&approval.step, StepState::Running),
+                None => self.entries.len(),
+            },
             Event::MemoryChanged(change) => self.settle_and_push(Entry::MemoryChange(change)),
             Event::TurnEnded {
                 started_by,
@@ -73,9 +85,27 @@ impl Session {
             Event::SessionEnded { reason } => {
                 let settled = self.settle();
                 self.status = Status::Ended { reason };
+                self.approvals.clear();
                 self.stop_running_steps().min(settled)
             }
         }
+    }
+
+    pub fn answer(&mut self, approval: &str, answer: &Answer) -> bool {
+        let Some(approval) = self.take_approval(approval) else {
+            return false;
+        };
+        match answer {
+            Answer::Deny => {}
+            Answer::AllowOnce | Answer::AllowForSession(_) => {
+                self.change_step(&approval.step, StepState::Running);
+            }
+        }
+        true
+    }
+
+    pub fn approvals(&self) -> &[Approval] {
+        &self.approvals
     }
 
     pub fn status(&self) -> &Status {
@@ -138,20 +168,27 @@ impl Session {
     }
 
     fn end_step(&mut self, id: &Arc<str>, result: StepResult) -> usize {
-        match self.running_steps.iter().position(|step| step.id == *id) {
-            Some(position) => {
-                let step = self.running_steps.remove(position);
-                self.end_entry(&step, result);
-                step.entry
+        let entry = self.change_step(id, StepState::Ended(result));
+        self.running_steps.retain(|step| step.id != *id);
+        entry
+    }
+
+    fn change_step(&mut self, id: &Arc<str>, state: StepState) -> usize {
+        match self.running_steps.iter().find(|step| step.id == *id) {
+            Some(step) => {
+                let entry = step.entry;
+                self.change_entry(entry, id, state);
+                entry
             }
             None => self.entries.len(),
         }
     }
 
-    fn end_turn(&mut self, started_by: StartedBy, outcome: Result<(), Arc<str>>) -> usize {
+    fn end_turn(&mut self, started_by: StartedBy, outcome: Outcome) -> usize {
         let first_changed = match outcome {
-            Ok(()) => self.settle(),
-            Err(reason) => self.settle_and_push(Entry::Failure(reason)),
+            Outcome::Finished => self.settle(),
+            Outcome::Stopped => self.settle_and_push(Entry::Stopped),
+            Outcome::Failed(reason) => self.settle_and_push(Entry::Failure(reason)),
         };
         let still_unanswered = self.status == Status::Answering && started_by == StartedBy::Agent;
         if !still_unanswered {
@@ -160,23 +197,32 @@ impl Session {
         first_changed
     }
 
+    fn take_approval(&mut self, id: &str) -> Option<Approval> {
+        let position = self
+            .approvals
+            .iter()
+            .position(|approval| *approval.id == *id)?;
+        Some(self.approvals.remove(position))
+    }
+
     fn stop_running_steps(&mut self) -> usize {
         let running = mem::take(&mut self.running_steps);
         let first = running.iter().map(|step| step.entry).min();
         for step in running {
-            self.end_entry(&step, StepResult::Stopped);
+            self.change_entry(step.entry, &step.id, StepState::Ended(StepResult::Stopped));
         }
         first.unwrap_or(self.entries.len())
     }
 
-    fn end_entry(&mut self, ended: &RunningStep, result: StepResult) {
-        match &mut self.entries[ended.entry] {
-            Entry::Look(look) => look.end(&ended.id, result),
-            Entry::Step(step) => step.state = StepState::Ended(result),
+    fn change_entry(&mut self, entry: usize, step: &Arc<str>, state: StepState) {
+        match &mut self.entries[entry] {
+            Entry::Look(look) => look.change(step, state),
+            Entry::Step(step) => step.state = state,
             Entry::Request { .. }
             | Entry::Writing(_)
             | Entry::Reply(_)
             | Entry::MemoryChange(_)
+            | Entry::Stopped
             | Entry::Failure(_) => {
                 unreachable!("only a step or a look is recorded as running")
             }

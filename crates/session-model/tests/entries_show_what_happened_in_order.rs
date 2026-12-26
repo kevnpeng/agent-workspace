@@ -1,6 +1,6 @@
 use session_model::{
-    Action, ChangeKind, Entry, Event, FileChange, Look, MemoryChange, Session, StartedBy, Step,
-    StepResult, StepState, Target, Work,
+    Action, ChangeKind, Entry, Event, FileChange, Look, MemoryChange, Outcome, Session, StartedBy,
+    Step, StepResult, StepState, Target, Work,
 };
 
 #[test]
@@ -23,7 +23,7 @@ fn the_finished_reply_replaces_the_text_written_so_far() {
 fn unfinished_text_is_kept_when_a_turn_is_cut_short() {
     let cut_short = Event::TurnEnded {
         started_by: StartedBy::User,
-        outcome: Err("The connection dropped.".into()),
+        outcome: Outcome::Failed("The connection dropped.".into()),
     };
     let stopped = Event::SessionEnded {
         reason: "It stopped.".into(),
@@ -130,7 +130,7 @@ fn a_step_can_end_after_its_turn() {
     session.apply(Event::Replied("I'll report back.".into()));
     session.apply(Event::TurnEnded {
         started_by: StartedBy::User,
-        outcome: Ok(()),
+        outcome: Outcome::Finished,
     });
     assert_eq!(session.entries()[1], step(&task, StepState::Running));
 

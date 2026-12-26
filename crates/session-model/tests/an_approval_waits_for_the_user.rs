@@ -1,0 +1,160 @@
+use session_model::{
+    Action, Answer, Approval, Entry, Event, Grant, Outcome, Session, StartedBy, Status, Step,
+    StepResult, StepState, Target, Work,
+};
+
+const COMMAND: &str = "npm test";
+
+#[test]
+fn a_step_waits_until_it_is_allowed() {
+    for answer in [
+        Answer::AllowOnce,
+        Answer::AllowForSession(vec![Grant::Run(COMMAND.into())]),
+    ] {
+        let mut session = asking();
+        assert_eq!(last(&session), &step(StepState::Waiting));
+
+        assert!(session.answer("approval", &answer));
+        assert_eq!(last(&session), &step(StepState::Running));
+        assert_eq!(session.approvals(), []);
+    }
+}
+
+#[test]
+fn a_denied_step_never_looks_like_it_ran() {
+    let mut session = asking();
+    assert!(session.answer("approval", &Answer::Deny));
+    assert_eq!(last(&session), &step(StepState::Waiting));
+
+    session.apply(ended(StepResult::Denied));
+    assert_eq!(last(&session), &step(StepState::Ended(StepResult::Denied)));
+}
+
+#[test]
+fn a_look_waits_and_is_denied_like_any_other_step() {
+    let mut session = asking_for(&Action::Look(Target::File("/elsewhere/a.rs".into())));
+    let [_, Entry::Look(look)] = session.entries() else {
+        panic!("{:?}", session.entries());
+    };
+    assert!(look.is_waiting());
+    assert_eq!(look.denied(), 0);
+
+    session.answer("approval", &Answer::Deny);
+    session.apply(ended(StepResult::Denied));
+    let [_, Entry::Look(look)] = session.entries() else {
+        panic!("{:?}", session.entries());
+    };
+    assert!(!look.is_waiting());
+    assert_eq!((look.failed(), look.denied()), (1, 1));
+}
+
+#[test]
+fn an_approval_is_answered_once() {
+    let mut session = asking();
+    assert!(session.answer("approval", &Answer::AllowOnce));
+    assert!(!session.answer("approval", &Answer::AllowOnce));
+    assert!(!session.answer("unknown", &Answer::AllowOnce));
+}
+
+#[test]
+fn a_withdrawn_approval_can_no_longer_be_answered() {
+    let mut session = asking();
+    session.apply(Event::ApprovalWithdrawn {
+        id: "approval".into(),
+    });
+    assert!(!session.answer("approval", &Answer::AllowOnce));
+    assert_eq!(last(&session), &step(StepState::Running));
+}
+
+#[test]
+fn an_approval_from_background_work_outlives_the_turn() {
+    let mut session = Session::start("one".into());
+    session.apply(finished(Outcome::Finished));
+    session.apply(Event::ApprovalRequested(approval(
+        "a subagent's step",
+        &run(),
+    )));
+
+    assert_eq!(session.status(), &Status::Ready);
+    assert_eq!(session.approvals().len(), 1);
+    assert!(session.answer("approval", &Answer::AllowOnce));
+}
+
+#[test]
+fn nothing_waits_once_the_session_has_ended() {
+    let mut session = asking();
+    session.apply(Event::SessionEnded {
+        reason: "It crashed.".into(),
+    });
+    assert_eq!(session.approvals(), []);
+    assert_eq!(last(&session), &step(StepState::Ended(StepResult::Stopped)));
+}
+
+#[test]
+fn a_stopped_turn_says_so_and_takes_the_next_message() {
+    let mut session = asking();
+    session.apply(Event::ApprovalWithdrawn {
+        id: "approval".into(),
+    });
+    session.apply(ended(StepResult::Stopped));
+    session.apply(finished(Outcome::Stopped));
+
+    assert_eq!(
+        session.entries()[1..],
+        [step(StepState::Ended(StepResult::Stopped)), Entry::Stopped]
+    );
+    assert_eq!(session.send("two".into()), Ok(()));
+}
+
+fn asking() -> Session {
+    asking_for(&run())
+}
+
+fn asking_for(action: &Action) -> Session {
+    let mut session = Session::start("one".into());
+    session.apply(Event::StepStarted {
+        id: "step".into(),
+        action: action.clone(),
+    });
+    session.apply(Event::ApprovalRequested(approval("step", action)));
+    session
+}
+
+fn approval(step: &str, action: &Action) -> Approval {
+    Approval {
+        id: "approval".into(),
+        step: step.into(),
+        action: action.clone(),
+        details: None,
+        for_session: vec![Grant::Run(COMMAND.into())],
+    }
+}
+
+fn run() -> Action {
+    Action::Work(Work::Run(COMMAND.into()))
+}
+
+fn step(state: StepState) -> Entry {
+    Entry::Step(Step {
+        work: Work::Run(COMMAND.into()),
+        state,
+    })
+}
+
+fn ended(result: StepResult) -> Event {
+    Event::StepEnded {
+        id: "step".into(),
+        result,
+    }
+}
+
+fn finished(outcome: Outcome) -> Event {
+    Event::TurnEnded {
+        started_by: StartedBy::User,
+        outcome,
+    }
+}
+
+fn last(session: &Session) -> &Entry {
+    session.entries().last().expect("the session has entries")
+}

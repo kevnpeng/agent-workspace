@@ -1,5 +1,5 @@
-use super::{EXECUTABLE, message_id, stream_json, tools::ProjectFolder};
-use crate::outbox::Outbox;
+use super::{EXECUTABLE, approvals, message_id, stream_json, tools::ProjectFolder};
+use crate::{agent::Instruction, outbox::Outbox};
 use session_model::Event;
 use std::{
     fs, io,
@@ -13,7 +13,7 @@ use tokio::{
     sync::mpsc,
 };
 
-const ARGUMENTS: [&str; 9] = [
+const ARGUMENTS: [&str; 11] = [
     "--print",
     "--input-format",
     "stream-json",
@@ -21,9 +21,12 @@ const ARGUMENTS: [&str; 9] = [
     "stream-json",
     "--verbose",
     "--include-partial-messages",
-    "--permission-prompts",
-    "none",
+    "--permission-prompt-tool",
+    "stdio",
+    "--disallowed-tools",
+    "AskUserQuestion",
 ];
+const MOST_REFUSALS: usize = 8;
 
 struct RunningProcess(Child);
 
@@ -38,7 +41,7 @@ impl Drop for RunningProcess {
 pub async fn run(
     executable: PathBuf,
     folder: PathBuf,
-    requests: mpsc::Receiver<Arc<str>>,
+    instructions: mpsc::Receiver<Instruction>,
     mut outbox: Outbox,
 ) {
     let (mut process, input, output, complaints) = match start(&executable, &folder) {
@@ -50,10 +53,11 @@ pub async fn run(
             return;
         }
     };
+    let (refusals, unsent_refusals) = mpsc::channel(MOST_REFUSALS);
     tokio::select! {
         biased;
-        () = write_until_released(input, requests) => {}
-        () = read_until_ended(&mut process, output, complaints, &folder, &mut outbox) => {}
+        () = write_until_released(input, instructions, unsent_refusals) => {}
+        () = read_until_ended(&mut process, output, complaints, &folder, &mut outbox, &refusals) => {}
     }
 }
 
@@ -74,12 +78,26 @@ fn start(
     Ok((RunningProcess(process), input, output, complaints))
 }
 
-async fn write_until_released(mut input: ChildStdin, mut requests: mpsc::Receiver<Arc<str>>) {
-    while let Some(request) = requests.recv().await {
-        input
-            .write_all(stream_json::user_message(&message_id::random(), &request).as_bytes())
-            .await
-            .ok();
+async fn write_until_released(
+    mut input: ChildStdin,
+    mut instructions: mpsc::Receiver<Instruction>,
+    mut refusals: mpsc::Receiver<String>,
+) {
+    loop {
+        let line = tokio::select! {
+            instruction = instructions.recv() => match instruction {
+                Some(Instruction::Send(request)) => {
+                    stream_json::user_message(&message_id::random(), &request)
+                }
+                Some(Instruction::Answer { approval, answer }) => {
+                    approvals::answer(&approval, &answer)
+                }
+                Some(Instruction::StopTurn) => approvals::stop_turn(),
+                None => return,
+            },
+            Some(request) = refusals.recv() => approvals::refusal(&request),
+        };
+        input.write_all(line.as_bytes()).await.ok();
     }
 }
 
@@ -89,6 +107,7 @@ async fn read_until_ended(
     complaints: ChildStderr,
     folder: &Path,
     outbox: &mut Outbox,
+    refusals: &mpsc::Sender<String>,
 ) {
     let last_complaint = tokio::spawn(last_line(complaints));
     let real_folder = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_owned());
@@ -98,9 +117,13 @@ async fn read_until_ended(
         tokio::select! {
             () = outbox.deliver(), if !outbox.is_empty() => {}
             line = lines.next_segment(), if outbox.has_room() => match line {
-                Ok(Some(line)) => stream_json::events(&String::from_utf8_lossy(&line), &folder)
-                    .into_iter()
-                    .for_each(|event| outbox.put(event)),
+                Ok(Some(line)) => {
+                    let received = stream_json::receive(&String::from_utf8_lossy(&line), &folder);
+                    received.events.into_iter().for_each(|event| outbox.put(event));
+                    if let Some(request) = received.refused {
+                        refusals.send(request).await.ok();
+                    }
+                }
                 Ok(None) => {
                     if !outbox.is_empty() {
                         outbox.deliver().await;

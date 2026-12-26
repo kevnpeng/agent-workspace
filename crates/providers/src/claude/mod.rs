@@ -1,3 +1,4 @@
+mod approvals;
 mod message_id;
 mod messages;
 mod process;
