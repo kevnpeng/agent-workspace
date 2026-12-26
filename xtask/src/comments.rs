@@ -89,6 +89,8 @@ mod tests {
             (Syntax::Yaml, "a: \"\\\"\" # b", vec![1]),
             (Syntax::Yaml, "a: 'b''s # c' # d", vec![1]),
             (Syntax::Yaml, "a: [\"b # c\"]", vec![]),
+            (Syntax::Yaml, "a: b 'n c # d\ne: 'f' # g", vec![1, 2]),
+            (Syntax::Yaml, "a: b \"c # d", vec![1]),
             (Syntax::Gitignore, "# a\nb # c\n", vec![1]),
         ] {
             assert_eq!(lines_with_comments(syntax, source), expected, "{source}");
