@@ -1,7 +1,7 @@
 # Instructions for coding agents
 
 - [PRD.md](PRD.md) says what the app does.
-- [DESIGN.md](DESIGN.md) says how it looks, with mocks in [docs/design](docs/design).
+- [DESIGN.md](DESIGN.md) is a temporary guide to screens that aren't built yet, with mocks in [docs/design](docs/design).
 - This file says how the code is built.
 
 ## Stack
@@ -43,7 +43,6 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 | Only `providers` checks which provider it's dealing with. Other code asks what the adapter supports. | Custom check |
 | No file, folder or module called `util`, `utils`, `helper`, `helpers`, `common` or `misc`, or ending in one of those words, such as `string_utils`. No source file over 400 lines. | Custom check |
 | Every direct dependency is on the allowlist in `xtask/src/dependencies.rs`. Ask the user before adding one. | Dependency check |
-| Every numbered PRD requirement has an end-to-end test in a file named after it, such as `r12_checkpoints.rs`. Don't renumber the PRD. | Custom check |
 
 - Set shared lints to `forbid`. `deny` can be bypassed with `#[expect]`.
 - Every crate uses the shared lints. If it has its own `clippy.toml`, repeat the root one in it, since it replaces that file instead of adding to it.
@@ -53,6 +52,7 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 
 - The file tree and names explain the code. Someone should be able to find a feature without searching.
 - If code needs explaining, rename it or restructure it.
+- Code, tests and checks don't read this repo's docs or depend on them.
 - Turn outside data, such as CLI output, into our own types where it enters the app. Don't pass raw data further in.
 - Delete unused code, and don't build for needs we don't have yet.
 
@@ -67,7 +67,7 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 
 ## Tests
 
-End-to-end tests drive the real app with real Git and SQLite, and fake CLIs. They use simulated time, so they give the same result on every run.
+End-to-end tests drive the real app with real Git and SQLite, and fake CLIs. They use simulated time, so they give the same result on every run. Name each test file after what it protects, such as `idle_app_draws_no_frames.rs`.
 
 These limits fail the pull request:
 
@@ -78,17 +78,18 @@ These limits fail the pull request:
 
 ## UI work
 
-Before you design or build a screen:
+The code is the source of truth for anything already built. `DESIGN.md` and its mocks will be deleted once the interface is established.
 
-1. Read `DESIGN.md` and look at the mocks it lists.
-2. Use its colours, type, spacing and radii. If you need a new one, add it to `DESIGN.md` in the same change.
-3. Treat the mocks as examples of the rules. Where `DESIGN.md` leaves something open, decide it in the implementation.
+- Shared colours, type, spacing and radii live in `crates/app/src/theme.rs`. A size that only one component uses lives with that component.
+- Before you build a new screen, read `DESIGN.md` and look at the mocks it lists. Treat the mocks as examples of the rules. Where `DESIGN.md` leaves something open, decide it in the implementation.
+- Add each value to the code with the first screen that uses it. Don't add new ones to `DESIGN.md`.
 
 ## Keep the docs accurate
 
-If a change makes anything in `PRD.md`, `DESIGN.md` or this file untrue, update that doc in the same pull request.
+If a change makes anything in `PRD.md` or this file untrue, update that doc in the same pull request.
 
 If the code and a doc already disagree, point it out. Don't quietly follow either.
 
 - **`PRD.md` and the rules in this file:** fix the code. Ask the user before changing a requirement or a rule.
-- **`DESIGN.md`, and the stack and crates in this file:** fix whichever is wrong, and say which one you changed and why.
+- **The stack and crates in this file:** fix whichever is wrong, and say which one you changed and why.
+- **`DESIGN.md`:** follow the code for anything already built, and leave the doc as it is.

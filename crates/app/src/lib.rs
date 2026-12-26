@@ -1,5 +1,5 @@
 mod menu;
-pub mod theme;
+mod theme;
 mod title_bar;
 mod workspace;
 

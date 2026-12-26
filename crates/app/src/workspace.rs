@@ -9,10 +9,7 @@ struct Workspace;
 
 impl Render for Workspace {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .bg(theme::COLORS_SURFACE)
-            .child(title_bar())
+        div().size_full().bg(theme::SURFACE).child(title_bar())
     }
 }
 

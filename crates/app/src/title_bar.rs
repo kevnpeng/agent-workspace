@@ -1,8 +1,10 @@
 use crate::theme;
 use gpui_kit::{
-    InteractiveElement, IntoElement, MouseButton, Styled, TitlebarOptions, WindowOptions, div,
-    point,
+    InteractiveElement, IntoElement, MouseButton, Pixels, Styled, TitlebarOptions, WindowOptions,
+    div, point, px,
 };
+
+const HEIGHT: Pixels = px(46.);
 
 pub fn window_options() -> WindowOptions {
     WindowOptions {
@@ -18,10 +20,10 @@ pub fn window_options() -> WindowOptions {
 
 pub fn title_bar() -> impl IntoElement {
     div()
-        .h(theme::COMPONENTS_TITLE_BAR_HEIGHT)
+        .h(HEIGHT)
         .w_full()
         .border_b_1()
-        .border_color(theme::COLORS_LINE)
+        .border_color(theme::LINE)
         .on_mouse_down(MouseButton::Left, |click, window, _| {
             if click.click_count == 2 {
                 window.titlebar_double_click();
