@@ -65,7 +65,7 @@ mod tests {
         for (path, expected) in [
             ("xtask/src/main.rs", FileKind::Code(Syntax::Rust)),
             ("Cargo.toml", FileKind::Code(Syntax::Toml)),
-            (".github/workflows/check.yml", FileKind::Code(Syntax::Yaml)),
+            (".github/workflows/ci.yml", FileKind::Code(Syntax::Yaml)),
             (".gitignore", FileKind::Code(Syntax::Gitignore)),
             ("Cargo.lock", FileKind::NotCode),
             ("AGENTS.md", FileKind::NotCode),
