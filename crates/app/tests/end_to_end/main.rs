@@ -1,5 +1,9 @@
 mod a_failure_says_what_went_wrong;
+mod a_long_conversation_draws_no_more_rows;
 mod a_message_gets_a_reply;
 mod driver;
 mod idle_app_draws_no_frames;
 mod quitting_stops_the_agent;
+mod replies_appear_as_they_are_written;
+mod replies_reach_only_the_web_and_only_when_clicked;
+mod steps_show_what_the_agent_did;

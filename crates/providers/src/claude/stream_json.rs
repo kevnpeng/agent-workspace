@@ -1,9 +1,17 @@
-use serde::{
-    Deserialize, Deserializer, Serialize,
-    de::{DeserializeOwned, IgnoredAny},
+use super::{
+    messages::{
+        Assistant, BackgroundEnd, BackgroundStatus, Block, Delta, EndOfTurn, Message, Origin,
+        Partial, PartialEvent, ResultBlock, ResultContent, System, TurnResult, Unreadable,
+        UnreadableType, User,
+    },
+    tools::{self, ProjectFolder},
 };
-use serde_json::Value;
-use session_model::{Event, StartedBy};
+use serde::Serialize;
+use session_model::{Event, StartedBy, StepResult};
+
+pub struct Reader {
+    folder: ProjectFolder,
+}
 
 const NOT_SIGNED_IN: &str =
     "Claude Code isn't signed in. Run `claude` in a terminal to sign in, then reopen Marimba.";
@@ -27,103 +35,6 @@ struct UserContent<'a> {
     content: &'a str,
 }
 
-#[derive(Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-enum Message {
-    System(System),
-    Assistant(Assistant),
-    Result(TurnResult),
-    #[serde(other)]
-    Other,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "subtype", rename_all = "snake_case")]
-enum System {
-    Init,
-    Informational {
-        content: String,
-        #[serde(default)]
-        prevent_continuation: bool,
-    },
-    #[serde(other)]
-    Other,
-}
-
-#[derive(Deserialize)]
-struct Assistant {
-    message: AssistantContent,
-    error: Option<IgnoredAny>,
-    parent_tool_use_id: Option<IgnoredAny>,
-}
-
-#[derive(Deserialize)]
-struct AssistantContent {
-    content: Vec<Block>,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-enum Block {
-    Text {
-        text: String,
-    },
-    #[serde(other)]
-    Other,
-}
-
-#[derive(Deserialize)]
-struct TurnResult {
-    is_error: bool,
-    #[serde(default, deserialize_with = "if_readable")]
-    result: Option<String>,
-    #[serde(default, deserialize_with = "if_readable")]
-    errors: Vec<String>,
-    #[serde(default, deserialize_with = "if_readable")]
-    api_error: Option<String>,
-    #[serde(default, deserialize_with = "if_readable")]
-    terminal_reason: Option<EndOfTurn>,
-    #[serde(default, deserialize_with = "if_readable")]
-    origin: Option<Origin>,
-    user_message_uuid: Option<IgnoredAny>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum EndOfTurn {
-    HookStopped,
-    #[serde(other)]
-    Other,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
-enum Origin {
-    Human,
-    #[serde(other)]
-    Other,
-}
-
-#[derive(Deserialize)]
-struct Unreadable {
-    r#type: UnreadableType,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum UnreadableType {
-    Assistant,
-    Result,
-    #[serde(other)]
-    Other,
-}
-
-fn if_readable<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(
-    detail: D,
-) -> Result<T, D::Error> {
-    Ok(T::deserialize(Value::deserialize(detail)?).unwrap_or_default())
-}
-
 pub fn user_message(id: &str, request: &str) -> String {
     let message = UserMessage {
         r#type: "user",
@@ -139,31 +50,47 @@ pub fn user_message(id: &str, request: &str) -> String {
     line
 }
 
-pub fn events(line: &str) -> Vec<Event> {
-    match serde_json::from_str(line) {
-        Ok(Message::System(System::Init)) => vec![Event::TurnStarted],
-        Ok(Message::System(System::Informational {
-            content,
-            prevent_continuation: true,
-        })) => vec![Event::Failed(without_the_request(&content).into())],
-        Ok(Message::Assistant(assistant)) => assistant.into_events(),
-        Ok(Message::Result(result)) => vec![result.event()],
-        Ok(Message::System(System::Informational { .. } | System::Other) | Message::Other) => {
-            Vec::new()
+impl Reader {
+    pub fn new(folder: ProjectFolder) -> Self {
+        Self { folder }
+    }
+
+    pub fn events(&self, line: &str) -> Vec<Event> {
+        match serde_json::from_str(line) {
+            Ok(Message::System(system)) => system.into_event().into_iter().collect(),
+            Ok(Message::Assistant(assistant)) => assistant.into_events(&self.folder),
+            Ok(Message::User(user)) => user.into_events(&self.folder),
+            Ok(Message::StreamEvent(partial)) => partial.into_event().into_iter().collect(),
+            Ok(Message::Result(result)) => vec![result.event()],
+            Ok(Message::Other) => Vec::new(),
+            Err(_) => what_was_lost(line).into_iter().collect(),
         }
-        Err(_) => what_was_lost(line).into_iter().collect(),
     }
 }
 
 fn what_was_lost(line: &str) -> Option<Event> {
-    let Unreadable { r#type } = serde_json::from_str(line).ok()?;
-    match r#type {
-        UnreadableType::Assistant => Some(Event::Failed(UNREADABLE_REPLY.into())),
-        UnreadableType::Result => Some(Event::TurnEnded {
+    let lost: Unreadable = serde_json::from_str(line).ok()?;
+    match (lost.r#type, lost.parent_tool_use_id) {
+        (UnreadableType::Assistant, None) => Some(Event::Failed(UNREADABLE_REPLY.into())),
+        (UnreadableType::Result, _) => Some(Event::TurnEnded {
             started_by: StartedBy::User,
             outcome: Err(UNREADABLE_RESULT.into()),
         }),
-        UnreadableType::Other => None,
+        (UnreadableType::Assistant, Some(_)) | (UnreadableType::Other, _) => None,
+    }
+}
+
+impl System {
+    fn into_event(self) -> Option<Event> {
+        match self {
+            Self::Init => Some(Event::TurnStarted),
+            Self::Informational {
+                content,
+                prevent_continuation: true,
+            } => Some(Event::Failed(without_the_request(&content).into())),
+            Self::TaskNotification(end) => end.into_event(),
+            Self::Informational { .. } | Self::Other => None,
+        }
     }
 }
 
@@ -174,8 +101,64 @@ fn without_the_request(reason: &str) -> &str {
         .trim_end()
 }
 
+impl BackgroundEnd {
+    fn into_event(self) -> Option<Event> {
+        let result = match self.status {
+            BackgroundStatus::Completed => StepResult::Done,
+            BackgroundStatus::Failed => StepResult::Failed,
+            BackgroundStatus::Stopped => StepResult::Stopped,
+        };
+        self.tool_use_id.map(|id| Event::StepEnded {
+            id: id.into(),
+            result,
+        })
+    }
+}
+
+impl Partial {
+    fn into_event(self) -> Option<Event> {
+        match (self.event, self.parent_tool_use_id) {
+            (
+                PartialEvent::ContentBlockDelta {
+                    delta: Delta::TextDelta { text },
+                },
+                None,
+            ) => Some(Event::Writing(text)),
+            (PartialEvent::ContentBlockDelta { .. } | PartialEvent::Other, _) => None,
+        }
+    }
+}
+
+impl User {
+    fn into_events(self, folder: &ProjectFolder) -> Vec<Event> {
+        let ResultContent::Blocks(blocks) = self.message.content else {
+            return Vec::new();
+        };
+        if self.parent_tool_use_id.is_some() {
+            return Vec::new();
+        }
+        blocks
+            .into_iter()
+            .filter_map(|block| match block {
+                ResultBlock::ToolResult {
+                    tool_use_id,
+                    is_error,
+                } => {
+                    let is_error = is_error.unwrap_or(false);
+                    let result = tools::result(is_error, &self.tool_use_result, folder)?;
+                    Some(Event::StepEnded {
+                        id: tool_use_id.into(),
+                        result,
+                    })
+                }
+                ResultBlock::Other => None,
+            })
+            .collect()
+    }
+}
+
 impl Assistant {
-    fn into_events(self) -> Vec<Event> {
+    fn into_events(self, folder: &ProjectFolder) -> Vec<Event> {
         let from_a_subagent = self.parent_tool_use_id.is_some();
         let repeated_in_the_result = self.error.is_some();
         if from_a_subagent || repeated_in_the_result {
@@ -188,6 +171,10 @@ impl Assistant {
                 Block::Text { text } if !text.trim().is_empty() => {
                     Some(Event::Replied(text.into()))
                 }
+                Block::ToolUse { id, name, input } => Some(Event::StepStarted {
+                    id: id.into(),
+                    action: tools::action(&name, &input, folder),
+                }),
                 Block::Text { .. } | Block::Other => None,
             })
             .collect()

@@ -1,14 +1,16 @@
 use gpui_kit::{
-    AnyWindowHandle, AppContext, TestAppContext, VisualTestContext,
+    AnyWindowHandle, AppContext, Modifiers, ScrollDelta, ScrollEvent, TestAppContext,
+    VisualTestContext,
     base::test_support::texts,
+    point, px,
     test::{TestAppContextExt, TestQueryExt, TestWindowExt},
 };
 use providers::Provider;
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    process,
-    time::Duration,
+    process, thread,
+    time::{Duration, Instant},
 };
 
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -94,6 +96,45 @@ pub async fn wait_until_shown(expected: &[&str], window: AnyWindowHandle, cx: &m
     .await;
 }
 
+pub fn shown(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<String> {
+    cx.update_window(window, |_, window, _| {
+        texts(window)
+            .iter()
+            .map(|text| text.text().to_string())
+            .collect()
+    })
+    .expect("the window is open")
+}
+
+pub fn scroll_up(window: AnyWindowHandle, cx: &mut TestAppContext) {
+    let mut cx = VisualTestContext::from_window(window, cx);
+    let middle = cx.update(|window, _| window.bounds().size / 2.);
+    cx.simulate_event(ScrollEvent {
+        position: point(middle.width, middle.height),
+        delta: ScrollDelta::Pixels(point(px(0.), px(1_000.))),
+        ..ScrollEvent::default()
+    });
+    cx.run_until_parked();
+}
+
+pub fn frames_drawn(window: AnyWindowHandle, cx: &mut TestAppContext) -> u64 {
+    cx.update_window(window, |_, window, _| {
+        window
+            .frame_duration_snapshot()
+            .draw_duration_histogram
+            .len()
+    })
+    .expect("the window is open")
+}
+
+pub fn wait_until(problem: &str, mut is_done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + PATIENCE;
+    while !is_done() {
+        assert!(Instant::now() < deadline, "{problem}");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
 pub fn unsent_message(window: AnyWindowHandle, cx: &mut TestAppContext) -> String {
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
@@ -104,4 +145,19 @@ pub fn unsent_message(window: AnyWindowHandle, cx: &mut TestAppContext) -> Strin
             .to_owned()
     })
     .expect("the window is open")
+}
+
+pub fn click_text(text: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
+    let mut cx = VisualTestContext::from_window(window, cx);
+    let start_of_text = cx.update(|window, _| {
+        texts(window)
+            .iter()
+            .find(|shown| shown.text() == text)
+            .expect("the text is shown")
+            .bounds()
+            .origin
+    });
+    let first_letter = start_of_text + point(px(5.), px(10.));
+    cx.simulate_mouse_move(first_letter, None, Modifiers::none());
+    cx.simulate_click(first_letter, Modifiers::none());
 }

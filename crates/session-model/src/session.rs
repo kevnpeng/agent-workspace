@@ -1,10 +1,15 @@
-use crate::event::{Event, StartedBy};
-use std::sync::Arc;
+use crate::{
+    entry::{Entry, Look},
+    event::{Event, StartedBy},
+    step::{Action, Step, StepResult},
+};
+use std::{mem, ops::Range, sync::Arc};
 
 #[derive(Debug)]
 pub struct Session {
-    earlier_turns: Vec<Turn>,
-    latest_turn: Turn,
+    entries: Vec<Entry>,
+    requests: usize,
+    running_steps: Vec<RunningStep>,
     status: Status,
 }
 
@@ -16,98 +21,182 @@ pub enum Status {
     Ended { reason: Arc<str> },
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub struct Turn {
-    request: Arc<str>,
-    entries: Vec<Entry>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Entry {
-    Reply(Arc<str>),
-    Failure(Arc<str>),
+#[derive(Debug)]
+struct RunningStep {
+    id: Arc<str>,
+    entry: usize,
 }
 
 impl Session {
     pub fn start(request: Arc<str>) -> Self {
-        Self {
-            earlier_turns: Vec::new(),
-            latest_turn: Turn::new(request),
+        let mut session = Self {
+            entries: Vec::new(),
+            requests: 0,
+            running_steps: Vec::new(),
             status: Status::Answering,
-        }
+        };
+        session.ask(request);
+        session
     }
 
     pub fn send(&mut self, request: Arc<str>) -> Result<(), Arc<str>> {
         match self.status {
             Status::Ready => {
-                let finished = std::mem::replace(&mut self.latest_turn, Turn::new(request));
-                self.earlier_turns.push(finished);
-                self.status = Status::Answering;
+                self.ask(request);
                 Ok(())
             }
             Status::Answering | Status::FollowingUp | Status::Ended { .. } => Err(request),
         }
     }
 
-    pub fn apply(&mut self, event: Event) {
+    pub fn apply(&mut self, event: Event) -> Range<usize> {
+        let end = self.entries.len();
         if let Status::Ended { .. } = self.status {
-            return;
+            return end..end;
         }
-        match event {
+        let first_changed = match event {
             Event::TurnStarted => {
                 if self.status == Status::Ready {
                     self.status = Status::FollowingUp;
                 }
+                end
             }
-            Event::Replied(text) => self.latest_turn.entries.push(Entry::Reply(text)),
-            Event::Failed(reason) => self.latest_turn.entries.push(Entry::Failure(reason)),
+            Event::Writing(text) => self.write(text),
+            Event::Replied(text) => self.reply(text),
+            Event::Failed(reason) => self.fail(reason),
+            Event::StepStarted { id, action } => self.start_step(id, action),
+            Event::StepEnded { id, result } => self.end_step(&id, result),
             Event::TurnEnded {
                 started_by,
                 outcome,
-            } => {
-                if let Err(reason) = outcome {
-                    self.latest_turn.entries.push(Entry::Failure(reason));
-                }
-                let still_unanswered =
-                    self.status == Status::Answering && started_by == StartedBy::Agent;
-                if !still_unanswered {
-                    self.status = Status::Ready;
-                }
+            } => self.end_turn(started_by, outcome),
+            Event::SessionEnded { reason } => {
+                let settled = self.settle();
+                self.status = Status::Ended { reason };
+                self.stop_running_steps().min(settled)
             }
-            Event::SessionEnded { reason } => self.status = Status::Ended { reason },
-        }
+        };
+        first_changed..self.entries.len()
     }
 
     pub fn status(&self) -> &Status {
         &self.status
     }
 
-    pub fn turn_count(&self) -> usize {
-        self.earlier_turns.len() + 1
-    }
-
-    pub fn turn(&self, index: usize) -> Option<&Turn> {
-        if index == self.earlier_turns.len() {
-            Some(&self.latest_turn)
-        } else {
-            self.earlier_turns.get(index)
-        }
-    }
-}
-
-impl Turn {
-    fn new(request: Arc<str>) -> Self {
-        Self {
-            request,
-            entries: Vec::new(),
-        }
-    }
-
-    pub fn request(&self) -> &Arc<str> {
-        &self.request
-    }
-
     pub fn entries(&self) -> &[Entry] {
         &self.entries
+    }
+
+    fn ask(&mut self, request: Arc<str>) {
+        self.requests += 1;
+        self.entries.push(Entry::Request {
+            number: self.requests,
+            text: request,
+        });
+        self.status = Status::Answering;
+    }
+
+    fn write(&mut self, text: String) -> usize {
+        if let Some(Entry::Writing(written)) = self.entries.last_mut() {
+            written.push_str(&text);
+            self.entries.len() - 1
+        } else if text.trim().is_empty() {
+            self.entries.len()
+        } else {
+            self.push(Entry::Writing(text.trim_start().to_owned()))
+        }
+    }
+
+    fn reply(&mut self, text: Arc<str>) -> usize {
+        if let Some(entry @ Entry::Writing(_)) = self.entries.last_mut() {
+            *entry = Entry::Reply(text);
+            self.entries.len() - 1
+        } else {
+            self.push(Entry::Reply(text))
+        }
+    }
+
+    fn fail(&mut self, reason: Arc<str>) -> usize {
+        let settled = self.settle();
+        self.push(Entry::Failure(reason));
+        settled
+    }
+
+    fn start_step(&mut self, id: Arc<str>, action: Action) -> usize {
+        let settled = self.settle();
+        let entry = match action {
+            Action::Look(target) => {
+                if let Some(Entry::Look(look)) = self.entries.last_mut() {
+                    look.start(target);
+                    self.entries.len() - 1
+                } else {
+                    let mut look = Look::default();
+                    look.start(target);
+                    self.push(Entry::Look(look))
+                }
+            }
+            Action::Work(work) => self.push(Entry::Step(Step::Running(work))),
+        };
+        self.running_steps.push(RunningStep { id, entry });
+        entry.min(settled)
+    }
+
+    fn end_step(&mut self, id: &Arc<str>, result: StepResult) -> usize {
+        match self.running_steps.iter().position(|step| step.id == *id) {
+            Some(position) => {
+                let step = self.running_steps.remove(position);
+                self.end_entry(step.entry, result);
+                step.entry
+            }
+            None => self.entries.len(),
+        }
+    }
+
+    fn end_turn(&mut self, started_by: StartedBy, outcome: Result<(), Arc<str>>) -> usize {
+        let first_changed = match outcome {
+            Ok(()) => self.settle(),
+            Err(reason) => self.fail(reason),
+        };
+        let still_unanswered = self.status == Status::Answering && started_by == StartedBy::Agent;
+        if !still_unanswered {
+            self.status = Status::Ready;
+        }
+        first_changed
+    }
+
+    fn stop_running_steps(&mut self) -> usize {
+        let running = mem::take(&mut self.running_steps);
+        let first = running.iter().map(|step| step.entry).min();
+        for step in running {
+            self.end_entry(step.entry, StepResult::Stopped);
+        }
+        first.unwrap_or(self.entries.len())
+    }
+
+    fn end_entry(&mut self, index: usize, result: StepResult) {
+        match &mut self.entries[index] {
+            Entry::Look(look) => look.end(&result),
+            Entry::Step(step) => step.end(result),
+            Entry::Request { .. } | Entry::Writing(_) | Entry::Reply(_) | Entry::Failure(_) => {
+                unreachable!("only a step or a look is recorded as running")
+            }
+        }
+    }
+
+    fn settle(&mut self) -> usize {
+        if let Some(entry) = self.entries.last_mut()
+            && let Entry::Writing(written) = entry
+        {
+            let written = mem::take(written);
+            *entry = Entry::Reply(written.into());
+            self.entries.len() - 1
+        } else {
+            self.entries.len()
+        }
+    }
+
+    fn push(&mut self, entry: Entry) -> usize {
+        self.entries.push(entry);
+        self.entries.len() - 1
     }
 }

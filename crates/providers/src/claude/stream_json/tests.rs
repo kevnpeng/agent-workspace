@@ -1,4 +1,9 @@
 use super::*;
+use session_model::{Action, Work};
+
+fn reader() -> Reader {
+    Reader::new(ProjectFolder::new("/work/ferry".into()))
+}
 
 #[test]
 fn a_request_is_one_line_and_waits_for_its_own_turn() {
@@ -19,8 +24,15 @@ fn replies_come_from_the_text_the_main_agent_wrote() {
             vec![Event::Replied("Hello".into())],
         ),
         (
-            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"One"},{"type":"tool_use","id":"a","name":"Bash","input":{}},{"type":"text","text":"Two"}]}}"#,
-            vec![Event::Replied("One".into()), Event::Replied("Two".into())],
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"One"},{"type":"tool_use","id":"a","name":"Bash","input":{"command":"ls"}},{"type":"text","text":"Two"}]}}"#,
+            vec![
+                Event::Replied("One".into()),
+                Event::StepStarted {
+                    id: "a".into(),
+                    action: Action::Work(Work::Run("ls".into())),
+                },
+                Event::Replied("Two".into()),
+            ],
         ),
         (
             r#"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":""},{"type":"text","text":" \n"}]}}"#,
@@ -31,7 +43,87 @@ fn replies_come_from_the_text_the_main_agent_wrote() {
             vec![],
         ),
     ] {
-        assert_eq!(events(line), expected, "{line}");
+        assert_eq!(reader().events(line), expected, "{line}");
+    }
+}
+
+#[test]
+fn text_arrives_as_it_is_written() {
+    for (line, expected) in [
+        (
+            r#"{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Hel"}},"parent_tool_use_id":null}"#,
+            vec![Event::Writing("Hel".into())],
+        ),
+        (
+            r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Hm"}}}"#,
+            vec![],
+        ),
+        (
+            r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hel"}},"parent_tool_use_id":"toolu_1"}"#,
+            vec![],
+        ),
+        (
+            r#"{"type":"stream_event","event":{"type":"message_stop"}}"#,
+            vec![],
+        ),
+    ] {
+        let events = reader().events(line);
+        assert_eq!(events, expected, "{line}");
+    }
+}
+
+#[test]
+fn a_step_ends_with_its_result_or_when_the_background_task_does() {
+    let ended = |result| {
+        vec![Event::StepEnded {
+            id: "a".into(),
+            result,
+        }]
+    };
+    for (line, expected) in [
+        (
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"ok"}]},"tool_use_result":{"stdout":"ok"}}"#,
+            ended(StepResult::Done),
+        ),
+        (
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":true}]},"tool_use_result":"Error: Exit code 1"}"#,
+            ended(StepResult::Failed),
+        ),
+        (
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a"}]}}"#,
+            ended(StepResult::Done),
+        ),
+        (
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a"}]},"tool_use_result":{"isAsync":true}}"#,
+            vec![],
+        ),
+        (
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a"}]},"parent_tool_use_id":"toolu_1"}"#,
+            vec![],
+        ),
+        (
+            r#"{"type":"user","message":{"content":"Continue"}}"#,
+            vec![],
+        ),
+        (
+            r#"{"type":"system","subtype":"task_notification","tool_use_id":"a","status":"completed"}"#,
+            ended(StepResult::Done),
+        ),
+        (
+            r#"{"type":"system","subtype":"task_notification","tool_use_id":"a","status":"failed"}"#,
+            ended(StepResult::Failed),
+        ),
+        (
+            r#"{"type":"system","subtype":"task_notification","tool_use_id":"a","status":"stopped"}"#,
+            ended(StepResult::Stopped),
+        ),
+        (
+            r#"{"type":"system","subtype":"task_notification","status":"completed"}"#,
+            vec![],
+        ),
+    ] {
+        let events = reader().events(line);
+        assert_eq!(events, expected, "{line}");
     }
 }
 
@@ -55,7 +147,7 @@ fn a_result_answers_the_message_it_names() {
             StartedBy::Agent,
         ),
     ] {
-        assert_eq!(events(line), [finished(started_by)], "{line}");
+        assert_eq!(reader().events(line), [finished(started_by)], "{line}");
     }
 }
 
@@ -65,7 +157,7 @@ fn a_result_from_nobody_else_answers_the_message() {
         r#"{"type":"result","is_error":false}"#,
         r#"{"type":"result","is_error":false,"origin":{"kind":"human"}}"#,
     ] {
-        assert_eq!(events(line), [finished(StartedBy::User)], "{line}");
+        assert_eq!(reader().events(line), [finished(StartedBy::User)], "{line}");
     }
 }
 
@@ -81,16 +173,20 @@ fn a_message_a_hook_blocks_says_why() {
             "Operation stopped by hook: Office hours only",
         ),
     ] {
-        assert_eq!(events(line), [Event::Failed(reason.into())], "{line}");
+        assert_eq!(
+            reader().events(line),
+            [Event::Failed(reason.into())],
+            "{line}"
+        );
     }
     let only_news = r#"{"type":"system","subtype":"informational","content":"PostToolUse:Bash says: formatted","level":"info"}"#;
-    assert_eq!(events(only_news), []);
+    assert_eq!(reader().events(only_news), []);
 }
 
 #[test]
 fn a_failure_is_told_once_with_its_reason() {
     let repeated = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Busy"}]},"error":"server_error"}"#;
-    assert_eq!(events(repeated), []);
+    assert_eq!(reader().events(repeated), []);
     for (line, reason) in [
         (
             r#"{"type":"result","subtype":"success","is_error":true,"result":"Busy"}"#,
@@ -116,7 +212,7 @@ fn a_failure_is_told_once_with_its_reason() {
         let started_by = StartedBy::User;
         let outcome = Err(reason.into());
         assert_eq!(
-            events(line),
+            reader().events(line),
             [Event::TurnEnded {
                 started_by,
                 outcome
@@ -140,10 +236,10 @@ fn lines_we_do_not_need_are_skipped() {
         r#"{"type":"user","message":{"content":"half an emoji \ud83d"}}"#,
         r#"{"type":"result","is_error":fal"#,
     ] {
-        assert_eq!(events(line), [], "{line}");
+        assert_eq!(reader().events(line), [], "{line}");
     }
     assert_eq!(
-        events(r#"{"type":"system","subtype":"init"}"#),
+        reader().events(r#"{"type":"system","subtype":"init"}"#),
         [Event::TurnStarted]
     );
 }
@@ -158,7 +254,7 @@ fn a_result_ends_the_turn_even_if_we_cannot_read_it() {
         let started_by = StartedBy::User;
         let outcome = Err(UNREADABLE_RESULT.into());
         assert_eq!(
-            events(line),
+            reader().events(line),
             [Event::TurnEnded {
                 started_by,
                 outcome
@@ -171,13 +267,13 @@ fn a_result_ends_the_turn_even_if_we_cannot_read_it() {
 #[test]
 fn details_we_cannot_read_are_left_out_of_a_result() {
     assert_eq!(
-        events(
+        reader().events(
             r#"{"type":"result","is_error":false,"result":[],"errors":null,"api_error":{},"terminal_reason":1,"origin":{}}"#
         ),
         [finished(StartedBy::User)]
     );
     assert_eq!(
-        events(r#"{"type":"result","is_error":true,"errors":[{}],"result":"Busy"}"#),
+        reader().events(r#"{"type":"result","is_error":true,"errors":[{}],"result":"Busy"}"#),
         [Event::TurnEnded {
             started_by: StartedBy::User,
             outcome: Err("Busy".into()),
@@ -193,11 +289,17 @@ fn a_reply_we_cannot_read_is_reported() {
         r#"{"type":"assistant","message":{"content":[{"type":"text","text":"half an emoji \ud83d"}]}}"#,
     ] {
         assert_eq!(
-            events(line),
+            reader().events(line),
             [Event::Failed(UNREADABLE_REPLY.into())],
             "{line}"
         );
     }
+}
+
+#[test]
+fn a_subagents_reply_is_not_missed() {
+    let line = r#"{"type":"assistant","message":{"content":[{"type":"text"}]},"parent_tool_use_id":"toolu_1"}"#;
+    assert_eq!(reader().events(line), []);
 }
 
 fn finished(started_by: StartedBy) -> Event {

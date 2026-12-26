@@ -1,7 +1,12 @@
-use super::{EXECUTABLE, message_id, stream_json};
+use super::{
+    EXECUTABLE, message_id,
+    stream_json::{self, Reader},
+    tools::ProjectFolder,
+};
+use crate::outbox::Outbox;
 use session_model::Event;
 use std::{
-    io,
+    fs, io,
     path::{Path, PathBuf},
     process::{ExitStatus, Stdio},
     sync::Arc,
@@ -12,13 +17,14 @@ use tokio::{
     sync::mpsc,
 };
 
-const ARGUMENTS: [&str; 8] = [
+const ARGUMENTS: [&str; 9] = [
     "--print",
     "--input-format",
     "stream-json",
     "--output-format",
     "stream-json",
     "--verbose",
+    "--include-partial-messages",
     "--permission-prompts",
     "none",
 ];
@@ -37,22 +43,21 @@ pub async fn run(
     executable: PathBuf,
     folder: PathBuf,
     requests: mpsc::Receiver<Arc<str>>,
-    events: mpsc::Sender<Event>,
+    mut outbox: Outbox,
 ) {
     let (mut process, input, output, complaints) = match start(&executable, &folder) {
         Ok(started) => started,
         Err(error) => {
             let reason = why_it_did_not_start(&error, &folder);
-            events.send(Event::SessionEnded { reason }).await.ok();
+            outbox.put(Event::SessionEnded { reason });
+            outbox.deliver().await;
             return;
         }
     };
     tokio::select! {
         biased;
         () = write_until_released(input, requests) => {}
-        reason = read_until_ended(&mut process, output, complaints, &events) => {
-            events.send(Event::SessionEnded { reason }).await.ok();
-        }
+        () = read_until_ended(&mut process, output, complaints, &folder, &mut outbox) => {}
     }
 }
 
@@ -86,23 +91,31 @@ async fn read_until_ended(
     process: &mut RunningProcess,
     output: ChildStdout,
     complaints: ChildStderr,
-    events: &mpsc::Sender<Event>,
-) -> Arc<str> {
+    folder: &Path,
+    outbox: &mut Outbox,
+) {
     let last_complaint = tokio::spawn(last_line(complaints));
+    let real_folder = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_owned());
+    let reader = Reader::new(ProjectFolder::new(real_folder));
     let mut lines = BufReader::new(output).split(b'\n');
-    loop {
-        match lines.next_segment().await {
-            Ok(Some(line)) => {
-                for event in stream_json::events(&String::from_utf8_lossy(&line)) {
-                    events.send(event).await.ok();
+    let reason = loop {
+        tokio::select! {
+            () = outbox.deliver(), if !outbox.is_empty() => {}
+            line = lines.next_segment(), if outbox.has_room() => match line {
+                Ok(Some(line)) => reader
+                    .events(&String::from_utf8_lossy(&line))
+                    .into_iter()
+                    .for_each(|event| outbox.put(event)),
+                Ok(None) => {
+                    let status = process.0.wait().await;
+                    break why_it_ended(status, last_complaint.await.ok().flatten());
                 }
-            }
-            Ok(None) => break,
-            Err(error) => return format!("Marimba lost touch with Claude Code: {error}").into(),
+                Err(error) => break format!("Marimba lost touch with Claude Code: {error}").into(),
+            },
         }
-    }
-    let status = process.0.wait().await;
-    why_it_ended(status, last_complaint.await.ok().flatten())
+    };
+    outbox.put(Event::SessionEnded { reason });
+    outbox.deliver().await;
 }
 
 async fn last_line(stream: impl AsyncRead + Unpin) -> Option<String> {
