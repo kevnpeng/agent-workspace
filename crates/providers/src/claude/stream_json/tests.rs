@@ -1,19 +1,16 @@
+mod approval_requests;
+
 use super::*;
 use session_model::{Action, Work};
 
 fn read(line: &str) -> Vec<Event> {
-    events(line, &ProjectFolder::new("/work/ferry".into()))
+    let received = receive(line, &folder());
+    assert_eq!(received.refused, None, "{line}");
+    received.events
 }
 
-#[test]
-fn a_request_is_one_line_and_waits_for_its_own_turn() {
-    assert_eq!(
-        user_message("an-id", "say \"hi\"\nthen stop"),
-        concat!(
-            r#"{"type":"user","message":{"role":"user","content":"say \"hi\"\nthen stop"},"priority":"later","uuid":"an-id"}"#,
-            "\n"
-        )
-    );
+fn folder() -> ProjectFolder {
+    ProjectFolder::new("/work/ferry".into())
 }
 
 #[test]
@@ -87,6 +84,22 @@ fn a_step_ends_with_its_result_or_when_the_background_task_does() {
         ),
         (
             r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":true}]},"tool_use_result":"Error: Exit code 1"}"#,
+            ended(StepResult::Failed),
+        ),
+        (
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":true}]},"tool_result_meta":[{"id":"b","non_execution_kind":"user-rejected"},{"id":"a","non_execution_kind":"permission-rule","permission_decision":{"decision":"reject","source":"user_reject"}}]}"#,
+            ended(StepResult::Denied),
+        ),
+        (
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":true}]},"tool_result_meta":[{"id":"a","non_execution_kind":"user-rejected"}]}"#,
+            ended(StepResult::Stopped),
+        ),
+        (
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":true}]},"tool_result_meta":[{"id":"a","permission_decision":{"decision":"accept","source":"user_temporary"}}]}"#,
+            ended(StepResult::Failed),
+        ),
+        (
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":true}]},"tool_result_meta":[{"id":7}]}"#,
             ended(StepResult::Failed),
         ),
         (
@@ -224,7 +237,7 @@ fn a_failure_is_told_once_with_its_reason() {
         ),
     ] {
         let started_by = StartedBy::User;
-        let outcome = Err(reason.into());
+        let outcome = Outcome::Failed(reason.into());
         assert_eq!(
             read(line),
             [Event::TurnEnded {
@@ -266,7 +279,7 @@ fn a_result_ends_the_turn_even_if_we_cannot_read_it() {
         r#"{"type":"result","is_error":true,"result":"half an emoji \ud83d"}"#,
     ] {
         let started_by = StartedBy::User;
-        let outcome = Err(UNREADABLE_RESULT.into());
+        let outcome = Outcome::Failed(UNREADABLE_RESULT.into());
         assert_eq!(
             read(line),
             [Event::TurnEnded {
@@ -290,7 +303,7 @@ fn details_we_cannot_read_are_left_out_of_a_result() {
         read(r#"{"type":"result","is_error":true,"errors":[{}],"result":"Busy"}"#),
         [Event::TurnEnded {
             started_by: StartedBy::User,
-            outcome: Err("Busy".into()),
+            outcome: Outcome::Failed("Busy".into()),
         }]
     );
 }
@@ -316,8 +329,24 @@ fn a_subagents_reply_is_not_missed() {
     assert_eq!(read(line), []);
 }
 
+#[test]
+fn stopping_a_turn_is_not_a_failure() {
+    for reason in ["aborted_streaming", "aborted_tools"] {
+        let line = format!(
+            r#"{{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"{reason}","errors":["[ede_diagnostic] stop_reason=null"]}}"#
+        );
+        assert_eq!(
+            read(&line),
+            [Event::TurnEnded {
+                started_by: StartedBy::User,
+                outcome: Outcome::Stopped
+            }]
+        );
+    }
+}
+
 fn finished(started_by: StartedBy) -> Event {
-    let outcome = Ok(());
+    let outcome = Outcome::Finished;
     Event::TurnEnded {
         started_by,
         outcome,

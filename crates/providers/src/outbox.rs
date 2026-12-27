@@ -48,11 +48,11 @@ impl Outbox {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use session_model::StartedBy;
+    use session_model::{Outcome, StartedBy};
 
     const FINISHED: Event = Event::TurnEnded {
         started_by: StartedBy::User,
-        outcome: Ok(()),
+        outcome: Outcome::Finished,
     };
 
     #[tokio::test]

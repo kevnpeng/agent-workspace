@@ -1,6 +1,6 @@
 use session_model::{
-    Action, ChangeKind, Entry, Event, FileChange, Look, MemoryChange, Session, StartedBy, Step,
-    StepResult, StepState, Target, Work,
+    Action, ChangeKind, Entry, Event, FileChange, Look, LookState, MemoryChange, Outcome, Problem,
+    Session, StartedBy, Step, StepResult, StepState, Target, Work,
 };
 
 #[test]
@@ -23,7 +23,7 @@ fn the_finished_reply_replaces_the_text_written_so_far() {
 fn unfinished_text_is_kept_when_a_turn_is_cut_short() {
     let cut_short = Event::TurnEnded {
         started_by: StartedBy::User,
-        outcome: Err("The connection dropped.".into()),
+        outcome: Outcome::Failed("The connection dropped.".into()),
     };
     let stopped = Event::SessionEnded {
         reason: "It stopped.".into(),
@@ -79,8 +79,7 @@ fn reads_and_searches_in_a_row_share_an_entry() {
     };
     assert_eq!(look.files(), [&"deliver.ts".into(), &"backoff.ts".into()]);
     assert_eq!(look.patterns(), [&"retry".into()]);
-    assert_eq!(look.failed(), 1);
-    assert!(look.is_running());
+    assert_eq!(look.state(), LookState::Running);
 
     session.apply(ended("d", StepResult::Done));
     session.apply(Event::Replied("Found it.".into()));
@@ -88,8 +87,8 @@ fn reads_and_searches_in_a_row_share_an_entry() {
     let [_, Entry::Look(finished), Entry::Reply(_), Entry::Look(next)] = session.entries() else {
         panic!("{:?}", session.entries());
     };
-    assert!(!finished.is_running());
-    assert!(next.is_running());
+    assert_eq!(finished.state(), unfinished(1, Problem::Failed));
+    assert_eq!(next.state(), LookState::Running);
 }
 
 #[test]
@@ -130,7 +129,7 @@ fn a_step_can_end_after_its_turn() {
     session.apply(Event::Replied("I'll report back.".into()));
     session.apply(Event::TurnEnded {
         started_by: StartedBy::User,
-        outcome: Ok(()),
+        outcome: Outcome::Finished,
     });
     assert_eq!(session.entries()[1], step(&task, StepState::Running));
 
@@ -178,7 +177,7 @@ fn steps_stop_when_the_session_does() {
         *stopped,
         step(&command, StepState::Ended(StepResult::Stopped))
     );
-    assert!(!look.is_running());
+    assert_eq!(look.state(), unfinished(1, Problem::Stopped));
 }
 
 #[test]
@@ -194,33 +193,37 @@ fn an_end_with_no_start_changes_nothing() {
 }
 
 #[test]
-fn a_look_fails_when_every_try_at_it_failed() {
+fn a_look_is_unfinished_where_every_try_went_wrong() {
+    use StepResult::{Denied, Done, Failed, Stopped};
     let file = read("deliver.ts");
     let search = Action::Look(Target::Pattern("retry".into()));
-    for (tries, failed) in [
+    for (tries, expected) in [
+        ([(&file, Failed), (&file, Done)], LookState::Done),
+        ([(&file, Done), (&file, Failed)], LookState::Done),
+        ([(&search, Failed), (&search, Done)], LookState::Done),
         (
-            vec![(&file, StepResult::Failed), (&file, StepResult::Done)],
-            0,
+            [(&file, Failed), (&file, Failed)],
+            unfinished(1, Problem::Failed),
         ),
         (
-            vec![(&file, StepResult::Done), (&file, StepResult::Failed)],
-            0,
+            [(&file, Denied), (&file, Failed)],
+            unfinished(1, Problem::Failed),
         ),
         (
-            vec![(&file, StepResult::Failed), (&file, StepResult::Failed)],
-            1,
+            [(&file, Failed), (&search, Done)],
+            unfinished(1, Problem::Failed),
         ),
         (
-            vec![(&file, StepResult::Failed), (&search, StepResult::Done)],
-            1,
+            [(&search, Failed), (&search, Failed)],
+            unfinished(2, Problem::Failed),
         ),
         (
-            vec![(&search, StepResult::Failed), (&search, StepResult::Done)],
-            0,
+            [(&file, Denied), (&search, Denied)],
+            unfinished(2, Problem::Denied),
         ),
         (
-            vec![(&search, StepResult::Failed), (&search, StepResult::Failed)],
-            2,
+            [(&file, Denied), (&search, Stopped)],
+            unfinished(2, Problem::Mixed),
         ),
     ] {
         let mut session = Session::start("one".into());
@@ -228,20 +231,23 @@ fn a_look_fails_when_every_try_at_it_failed() {
             session.apply(started(&id.to_string(), (*action).clone()));
             session.apply(ended(&id.to_string(), result.clone()));
         }
-        assert_eq!(look(&session).failed(), failed, "{tries:?}");
+        assert_eq!(look(&session).state(), expected, "{tries:?}");
     }
 }
 
 #[test]
 fn a_look_being_tried_again_has_not_failed() {
     let mut session = Session::start("one".into());
-    session.apply(started("a", read("deliver.ts")));
-    session.apply(ended("a", StepResult::Failed));
-    assert_eq!(look(&session).failed(), 1);
-    session.apply(started("b", read("deliver.ts")));
-    assert_eq!(look(&session).failed(), 0);
-    session.apply(ended("b", StepResult::Failed));
-    assert_eq!(look(&session).failed(), 1);
+    for id in ["a", "b"] {
+        session.apply(started(id, read("deliver.ts")));
+        assert_eq!(look(&session).state(), LookState::Running);
+        session.apply(ended(id, StepResult::Failed));
+        assert_eq!(look(&session).state(), unfinished(1, Problem::Failed));
+    }
+}
+
+fn unfinished(targets: usize, problem: Problem) -> LookState {
+    LookState::Unfinished { targets, problem }
 }
 
 fn look(session: &Session) -> &Look {

@@ -1,42 +1,67 @@
 use crate::outbox::Outbox;
-use session_model::Event;
+use session_model::{Answer, Approval, Event};
 use std::{future::Future, sync::Arc};
 use tokio::{
-    sync::mpsc::{self, error::TrySendError},
+    sync::{Notify, mpsc},
     task::JoinHandle,
 };
 
+const MOST_UNSENT: usize = 8;
+
 pub struct Agent {
-    requests: mpsc::Sender<Arc<str>>,
+    instructions: mpsc::Sender<Instruction>,
+    stop_turn: Arc<Notify>,
     process: JoinHandle<()>,
 }
 
 pub struct Events(mpsc::Receiver<Vec<Event>>);
 
+pub struct Line<'a>(mpsc::Permit<'a, Instruction>);
+
+pub(crate) enum Instruction {
+    Send(Arc<str>),
+    Answer { approval: Approval, answer: Answer },
+}
+
 pub(crate) fn connect(
-    run: impl FnOnce(mpsc::Receiver<Arc<str>>, Outbox) -> JoinHandle<()>,
+    run: impl FnOnce(mpsc::Receiver<Instruction>, Arc<Notify>, Outbox) -> JoinHandle<()>,
 ) -> (Agent, Events) {
-    let (requests, unsent_requests) = mpsc::channel(1);
+    let (instructions, unsent) = mpsc::channel(MOST_UNSENT);
     let (outbox, events) = Outbox::new();
-    let process = run(unsent_requests, outbox);
-    (Agent { requests, process }, Events(events))
+    let stop_turn = Arc::new(Notify::new());
+    let process = run(unsent, stop_turn.clone(), outbox);
+    let agent = Agent {
+        instructions,
+        stop_turn,
+        process,
+    };
+    (agent, Events(events))
 }
 
 impl Agent {
-    pub fn send(&self, request: Arc<str>) {
-        match self.requests.try_send(request) {
-            Ok(()) | Err(TrySendError::Closed(_)) => {}
-            Err(TrySendError::Full(_)) => {
-                unreachable!("a session waits for an answer before it sends again")
-            }
-        }
+    pub fn free_line(&self) -> Option<Line<'_>> {
+        self.instructions.try_reserve().ok().map(Line)
+    }
+
+    pub fn stop_turn(&self) {
+        self.stop_turn.notify_one();
     }
 
     pub fn stop(self) -> impl Future<Output = ()> + use<> {
-        drop(self.requests);
+        drop(self.instructions);
         async {
             self.process.await.ok();
         }
+    }
+}
+
+impl Line<'_> {
+    pub fn send(self, request: Arc<str>) {
+        self.0.send(Instruction::Send(request));
+    }
+
+    pub fn answer(self, approval: Approval, answer: Answer) {
+        self.0.send(Instruction::Answer { approval, answer });
     }
 }
 

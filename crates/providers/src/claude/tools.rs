@@ -1,12 +1,33 @@
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
-use session_model::{Action, ChangeKind, FileChange, StepResult, Target, Work};
+use session_model::{Action, Change, ChangeKind, FileChange, Setting, StepResult, Target, Work};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
 
+type Inputs = &'static [&'static str];
+
 pub struct ProjectFolder(PathBuf);
+
+pub struct Described {
+    pub action: Action,
+    pub change: Option<Change>,
+    pub settings: Vec<Setting>,
+}
+
+#[derive(Deserialize)]
+struct Replaced {
+    old_string: String,
+    new_string: String,
+    #[serde(default)]
+    replace_all: bool,
+}
+
+#[derive(Deserialize)]
+struct Written {
+    content: String,
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,6 +56,10 @@ impl ProjectFolder {
         Self(path)
     }
 
+    pub fn contains(&self, path: &str) -> bool {
+        Path::new(path).starts_with(&self.0)
+    }
+
     fn short_name(&self, file: &str) -> Arc<str> {
         match Path::new(file).strip_prefix(&self.0) {
             Ok(inside) => inside.to_string_lossy().into(),
@@ -44,28 +69,94 @@ impl ProjectFolder {
 }
 
 pub fn action(tool: &str, input: &Value, folder: &ProjectFolder) -> Action {
-    let text = |name| input.get(name).and_then(Value::as_str);
-    let known = match tool {
-        "Read" => text("file_path").map(|file| Action::Look(Target::File(folder.short_name(file)))),
-        "Glob" | "Grep" => text("pattern").map(|text| Action::Look(Target::Pattern(text.into()))),
-        "WebSearch" => text("query").map(|text| Action::Look(Target::Pattern(text.into()))),
-        "Edit" => text("file_path").map(|file| Action::Work(Work::Edit(folder.short_name(file)))),
-        "NotebookEdit" => {
-            text("notebook_path").map(|file| Action::Work(Work::Edit(folder.short_name(file))))
-        }
-        "Write" => text("file_path").map(|file| Action::Work(Work::Write(folder.short_name(file)))),
-        "Bash" => text("command").map(|command| Action::Work(Work::Run(command.into()))),
-        "Agent" => text("description").map(|task| Action::Work(Work::Delegate(task.into()))),
-        "WebFetch" => text("url").map(|address| Action::Work(Work::Fetch(address.into()))),
-        _ => None,
-    };
-    known.unwrap_or_else(|| Action::Work(Work::UseTool(tool.into())))
+    let (action, _) = question(tool, input, folder);
+    action
 }
 
-pub fn result(is_error: bool, details: &Value, folder: &ProjectFolder) -> Option<StepResult> {
-    if is_error {
-        return Some(StepResult::Failed);
+pub fn describe(tool: &str, input: &Value, folder: &ProjectFolder) -> Described {
+    let (action, in_the_question) = question(tool, input, folder);
+    let (change, in_the_change) = change(tool, input).unzip();
+    let shown = [in_the_question, in_the_change.unwrap_or_default()].concat();
+    Described {
+        action,
+        change,
+        settings: settings_except(&shown, input),
     }
+}
+
+fn question(tool: &str, input: &Value, folder: &ProjectFolder) -> (Action, Inputs) {
+    let text = |name| input.get(name).and_then(Value::as_str);
+    let look_at = |file: &str| Action::Look(Target::File(folder.short_name(file)));
+    let look_for = |pattern: &str| Action::Look(Target::Pattern(pattern.into()));
+    let edit = |file: &str| Action::Work(Work::Edit(folder.short_name(file)));
+    let write = |file: &str| Action::Work(Work::Write(folder.short_name(file)));
+    let run = |command: &str| Action::Work(Work::Run(command.into()));
+    let delegate = |task: &str| Action::Work(Work::Delegate(task.into()));
+    let fetch = |address: &str| Action::Work(Work::Fetch(address.into()));
+    let (action, inputs): (_, Inputs) = match tool {
+        "Read" => (
+            text("file_path").map(look_at),
+            &["file_path", "limit", "offset"],
+        ),
+        "Glob" | "Grep" => (text("pattern").map(look_for), &["pattern"]),
+        "WebSearch" => (text("query").map(look_for), &["query"]),
+        "Edit" => (text("file_path").map(edit), &["file_path"]),
+        "NotebookEdit" => (text("notebook_path").map(edit), &["notebook_path"]),
+        "Write" => (text("file_path").map(write), &["file_path"]),
+        "Bash" => (
+            text("command").map(run),
+            &["command", "description", "timeout"],
+        ),
+        "Agent" => (text("description").map(delegate), &["description"]),
+        "WebFetch" => (text("url").map(fetch), &["url", "prompt"]),
+        _ => (None, &[]),
+    };
+    match action {
+        Some(action) => (action, inputs),
+        None => (Action::Work(Work::UseTool(tool.into())), &[]),
+    }
+}
+
+fn change(tool: &str, input: &Value) -> Option<(Change, Inputs)> {
+    match tool {
+        "Edit" => field(input, |replaced: Replaced| {
+            let change = Change::Replace {
+                old: replaced.old_string.into(),
+                new: replaced.new_string.into(),
+                everywhere: replaced.replace_all,
+            };
+            let inputs: Inputs = &["old_string", "new_string", "replace_all"];
+            (change, inputs)
+        }),
+        "Write" => field(input, |written: Written| {
+            let inputs: Inputs = &["content"];
+            (Change::Write(written.content.into()), inputs)
+        }),
+        _ => None,
+    }
+}
+
+fn settings_except(shown: &[&str], input: &Value) -> Vec<Setting> {
+    let setting = |name: &str, value: &Value| Setting {
+        name: name.into(),
+        value: value
+            .as_str()
+            .map_or_else(|| value.to_string().into(), Arc::from),
+    };
+    match input {
+        Value::Object(inputs) => inputs
+            .iter()
+            .filter(|(name, _)| !shown.contains(&name.as_str()))
+            .map(|(name, value)| setting(name, value))
+            .collect(),
+        Value::Null => Vec::new(),
+        Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => {
+            vec![setting("input", input)]
+        }
+    }
+}
+
+pub fn result(details: &Value, folder: &ProjectFolder) -> Option<StepResult> {
     let runs_in_the_background = field(details, |launched: Launched| {
         launched.is_async || launched.background_task_id.is_some()
     });
@@ -203,7 +294,7 @@ mod tests {
             (overwritten, "b.ts", ChangeKind::Edited, 0, 1),
         ] {
             assert_eq!(
-                result(false, &details, &folder()),
+                result(&details, &folder()),
                 Some(StepResult::Changed(FileChange {
                     file: file.into(),
                     kind,
@@ -216,19 +307,14 @@ mod tests {
 
     #[test]
     fn a_step_in_the_background_has_not_ended() {
-        for (is_error, details, expected) in [
-            (
-                false,
-                json!({"isAsync": true, "status": "async_launched"}),
-                None,
-            ),
-            (false, json!({"stdout": "", "backgroundTaskId": "b1"}), None),
-            (false, json!({"stdout": "ok"}), Some(StepResult::Done)),
-            (false, json!("plain text"), Some(StepResult::Done)),
-            (false, Value::Null, Some(StepResult::Done)),
-            (true, json!("Error: Exit code 1"), Some(StepResult::Failed)),
+        for (details, expected) in [
+            (json!({"isAsync": true, "status": "async_launched"}), None),
+            (json!({"stdout": "", "backgroundTaskId": "b1"}), None),
+            (json!({"stdout": "ok"}), Some(StepResult::Done)),
+            (json!("plain text"), Some(StepResult::Done)),
+            (Value::Null, Some(StepResult::Done)),
         ] {
-            assert_eq!(result(is_error, &details, &folder()), expected, "{details}");
+            assert_eq!(result(&details, &folder()), expected, "{details}");
         }
     }
 }

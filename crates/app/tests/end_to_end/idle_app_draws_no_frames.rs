@@ -32,6 +32,24 @@ async fn a_turn_draws_no_frames_until_something_arrives(cx: &mut TestAppContext)
     assert_idle(&mut VisualTestContext::from_window(window, cx));
 }
 
+#[gpui_kit::test]
+async fn an_approval_draws_no_frames_while_it_waits(cx: &mut TestAppContext) {
+    let folder = Folder::new("idle-approval");
+    let window = start(cx);
+    open_folder(window, &folder, cx);
+    send("Ask about 1000 folders", window, cx);
+    let command = format!("deploy{}", " folder".repeat(1_000));
+    let scope =
+        format!("For this session: run {command} *, treat /elsewhere as part of the project");
+    let asking = [
+        &["Ask about 1000 folders", "Run", &command, "waiting"][..],
+        &["Run this?", "Deny", "Allow for this session", "Allow once"],
+        &[&command, &scope],
+    ];
+    wait_until_shown(&asking.concat(), window, cx).await;
+    assert_idle(&mut VisualTestContext::from_window(window, cx));
+}
+
 fn assert_idle(cx: &mut VisualTestContext) {
     assert!(frames_drawn(cx) > 0, "the window never drew");
     cx.update(|window, _| window.activate_window());

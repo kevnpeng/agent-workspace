@@ -1,7 +1,7 @@
 use crate::{
     conversation::Conversation,
     folder_screen::folder_screen,
-    menu::OpenFolder,
+    menu::{OpenFolder, StopTurn},
     theme,
     title_bar::{self, title_bar},
 };
@@ -34,6 +34,12 @@ impl Workspace {
         self.conversation
             .as_ref()
             .is_none_or(|conversation| conversation.read(cx).is_unstarted())
+    }
+
+    fn conversation_in_a_turn(&self, cx: &App) -> Option<Entity<Conversation>> {
+        self.conversation
+            .clone()
+            .filter(|conversation| conversation.read(cx).is_in_a_turn())
     }
 
     fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -87,6 +93,15 @@ impl Render for Workspace {
                     workspace.choose_folder(window, cx);
                 }))
             })
+            .when_some(
+                self.conversation_in_a_turn(cx),
+                |workspace, conversation| {
+                    workspace.on_action(move |_: &StopTurn, window, cx| {
+                        conversation
+                            .update(cx, |conversation, cx| conversation.stop_turn(window, cx));
+                    })
+                },
+            )
             .child(TextSelectionLayer)
             .child(title_bar(title))
             .map(|workspace| match &self.conversation {

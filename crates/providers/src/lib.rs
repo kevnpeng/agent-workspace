@@ -3,5 +3,5 @@ mod claude;
 mod outbox;
 mod provider;
 
-pub use agent::{Agent, Events};
+pub use agent::{Agent, Events, Line};
 pub use provider::Provider;

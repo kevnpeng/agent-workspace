@@ -31,7 +31,7 @@ async fn a_crash_ends_the_session_and_offers_a_new_one(cx: &mut TestAppContext) 
 
     send("Crash", window, cx);
     let reason = "Claude Code stopped unexpectedly (exit status: 1). Its last warning or error was: Out of memory";
-    wait_until_shown(&["Crash", reason], window, cx).await;
+    wait_until_shown(&["Crash", reason, "New session"], window, cx).await;
 
     click("new-session", window, cx);
     wait_until_shown(&[], window, cx).await;
@@ -57,7 +57,12 @@ async fn the_last_replies_show_before_the_agent_exits(cx: &mut TestAppContext) {
 
     fs::write(folder.path().join("finish-exiting"), "").expect("the folder is writable");
     let reason = "Claude Code stopped unexpectedly (exit status: 1).";
-    wait_until_shown(&[&answered[..], &[reason]].concat(), window, cx).await;
+    wait_until_shown(
+        &[&answered[..], &[reason, "New session"]].concat(),
+        window,
+        cx,
+    )
+    .await;
 }
 
 #[gpui_kit::test]
@@ -68,7 +73,7 @@ async fn an_old_warning_is_not_blamed_for_a_kill(cx: &mut TestAppContext) {
 
     send("Get killed", window, cx);
     let reason = "Claude Code stopped unexpectedly (signal: 9 (SIGKILL)). Its last warning or error was: Ignoring 1 permissions.allow entry from .claude/settings.json";
-    wait_until_shown(&["Get killed", reason], window, cx).await;
+    wait_until_shown(&["Get killed", reason, "New session"], window, cx).await;
 }
 
 #[gpui_kit::test]
@@ -102,7 +107,7 @@ async fn a_missing_agent_says_how_to_get_it(cx: &mut TestAppContext) {
 
     send("Say hello", window, cx);
     let advice = "Marimba couldn't find Claude Code. Install it, and check that `claude` runs in a terminal.";
-    wait_until_shown(&["Say hello", advice], window, cx).await;
+    wait_until_shown(&["Say hello", advice, "New session"], window, cx).await;
 }
 
 #[gpui_kit::test]
@@ -117,5 +122,5 @@ async fn a_folder_that_was_deleted_is_named(cx: &mut TestAppContext) {
         "The folder {} isn't there any more.",
         folder.path().display()
     );
-    wait_until_shown(&["Say hello", &reason], window, cx).await;
+    wait_until_shown(&["Say hello", &reason, "New session"], window, cx).await;
 }

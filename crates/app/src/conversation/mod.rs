@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod a_long_conversation_builds_no_more_rows;
 mod activity;
+mod approval;
 mod formatted_replies;
 mod message_box;
 mod rows;
@@ -11,13 +12,13 @@ use crate::{
 };
 use formatted_replies::FormattedReplies;
 use gpui_kit::{
-    App, Context, Entity, FollowMode, IntoElement, ListAlignment, ListState, ParentElement, Pixels,
-    Render, SharedString, Styled, Subscription, Task, Window,
+    App, Context, Div, Entity, FollowMode, IntoElement, ListAlignment, ListState, ParentElement,
+    Pixels, Render, SharedString, Styled, Subscription, Task, Window,
     base::input::{InputEvent, TextareaState},
     div, list, px,
 };
 use providers::{Agent, Events, Provider};
-use session_model::{Event, Session, Status};
+use session_model::{Answer, Event, Session, Status};
 use std::{future::Future, mem, path::PathBuf, rc::Rc, sync::Arc};
 
 const COLUMN_WIDTH: Pixels = px(780.);
@@ -109,11 +110,14 @@ impl Conversation {
                 };
             }
             Stage::Started { session, agent, .. } => {
+                let Some(line) = agent.free_line() else {
+                    return;
+                };
                 let next = session.entries().len();
                 if session.send(request.clone()).is_err() {
                     return;
                 }
-                agent.send(request);
+                line.send(request);
                 self.rows.splice(next..next + 1, 2);
             }
         }
@@ -121,6 +125,44 @@ impl Conversation {
         self.message
             .update(cx, |message, cx| message.set_value("", window, cx));
         cx.notify();
+    }
+
+    pub fn is_in_a_turn(&self) -> bool {
+        match &self.stage {
+            Stage::Unstarted => false,
+            Stage::Started { session, .. } => session.is_in_a_turn(),
+        }
+    }
+
+    pub fn stop_turn(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Stage::Started { session, agent, .. } = &self.stage
+            && session.is_in_a_turn()
+        {
+            agent.stop_turn();
+        }
+        self.focus_message(window, cx);
+    }
+
+    fn answer(
+        &mut self,
+        approval: &str,
+        answer: Answer,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Stage::Started { session, agent, .. } = &mut self.stage
+            && let Some(line) = agent.free_line()
+            && let Some(approval) = session.answer(approval, answer)
+        {
+            line.answer(approval, answer);
+            cx.notify();
+        }
+        self.focus_message(window, cx);
+    }
+
+    fn focus_message(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.message
+            .update(cx, |message, cx| message.focus(window, cx));
     }
 
     fn listen(mut events: Events, cx: &mut Context<Self>) -> Task<()> {
@@ -162,8 +204,7 @@ impl Conversation {
     fn start_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.stage = Stage::Unstarted;
         self.rows.reset(0);
-        self.message
-            .update(cx, |message, cx| message.focus(window, cx));
+        self.focus_message(window, cx);
         cx.notify();
     }
 
@@ -179,24 +220,48 @@ impl Conversation {
         }
     }
 
-    fn render_message_box(&self, can_send: bool, cx: &mut Context<Self>) -> impl IntoElement {
-        let can_send = can_send && !self.message.read(cx).value().trim().is_empty();
-        message_box::message_box(
-            &self.message,
-            can_send,
-            cx.listener(|conversation, _, window, cx| conversation.send(window, cx)),
-        )
+    fn render_message_box(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let button = if self.is_in_a_turn() {
+            let stop = cx.listener(|conversation, _, window, cx| {
+                conversation.stop_turn(window, cx);
+            });
+            message_box::stop_button().on_click(button::first_click(stop))
+        } else {
+            let has_text = !self.message.read(cx).value().trim().is_empty();
+            let send = cx.listener(|conversation, _, window, cx| conversation.send(window, cx));
+            message_box::send_button(has_text).on_click(send)
+        };
+        message_box::message_box(&self.message, self.render_approval(window, cx), button)
+    }
+
+    fn render_approval(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+        let Stage::Started { session, .. } = &self.stage else {
+            return None;
+        };
+        let (first, others) = session.approvals().split_first()?;
+        let id = first.id.clone();
+        let conversation = cx.entity();
+        Some(approval::approval(
+            first,
+            others.len(),
+            move |answer, window, cx| {
+                conversation.update(cx, |conversation, cx| {
+                    conversation.answer(&id, answer, window, cx);
+                });
+            },
+            window,
+            cx,
+        ))
     }
 }
 
 impl Render for Conversation {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let footer = match &self.stage {
-            Stage::Unstarted => self.render_message_box(true, cx).into_any_element(),
+            Stage::Unstarted => self.render_message_box(window, cx).into_any_element(),
             Stage::Started { session, .. } => match session.status() {
-                Status::Ready => self.render_message_box(true, cx).into_any_element(),
-                Status::Answering | Status::FollowingUp => {
-                    self.render_message_box(false, cx).into_any_element()
+                Status::Ready | Status::Answering | Status::FollowingUp => {
+                    self.render_message_box(window, cx).into_any_element()
                 }
                 Status::Ended { reason } => {
                     let start_again = cx.listener(|conversation, _, window, cx| {
@@ -239,7 +304,7 @@ impl Render for Conversation {
     }
 }
 
-fn in_column(content: impl IntoElement) -> gpui_kit::Div {
+fn in_column(content: impl IntoElement) -> Div {
     div()
         .w_full()
         .flex()

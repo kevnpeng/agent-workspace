@@ -1,4 +1,7 @@
-use crate::step::{Action, StepResult};
+use crate::{
+    approval::Approval,
+    step::{Action, StepResult},
+};
 use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -15,14 +18,25 @@ pub enum Event {
         id: Arc<str>,
         result: StepResult,
     },
+    ApprovalRequested(Approval),
+    ApprovalWithdrawn {
+        id: Arc<str>,
+    },
     MemoryChanged(MemoryChange),
     TurnEnded {
         started_by: StartedBy,
-        outcome: Result<(), Arc<str>>,
+        outcome: Outcome,
     },
     SessionEnded {
         reason: Arc<str>,
     },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Finished,
+    Stopped,
+    Failed(Arc<str>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,5 +1,5 @@
-use super::{EXECUTABLE, message_id, stream_json, tools::ProjectFolder};
-use crate::outbox::Outbox;
+use super::{EXECUTABLE, message_id, outgoing, stream_json, tools::ProjectFolder};
+use crate::{agent::Instruction, outbox::Outbox};
 use session_model::Event;
 use std::{
     fs, io,
@@ -8,12 +8,12 @@ use std::{
     sync::Arc,
 };
 use tokio::{
-    io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader},
+    io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
     process::{Child, ChildStderr, ChildStdin, ChildStdout, Command},
-    sync::mpsc,
+    sync::{Notify, mpsc},
 };
 
-const ARGUMENTS: [&str; 9] = [
+const ARGUMENTS: [&str; 11] = [
     "--print",
     "--input-format",
     "stream-json",
@@ -21,9 +21,12 @@ const ARGUMENTS: [&str; 9] = [
     "stream-json",
     "--verbose",
     "--include-partial-messages",
-    "--permission-prompts",
-    "none",
+    "--permission-prompt-tool",
+    "stdio",
+    "--disallowed-tools",
+    "AskUserQuestion",
 ];
+const MOST_REFUSALS: usize = 8;
 
 struct RunningProcess(Child);
 
@@ -38,7 +41,8 @@ impl Drop for RunningProcess {
 pub async fn run(
     executable: PathBuf,
     folder: PathBuf,
-    requests: mpsc::Receiver<Arc<str>>,
+    instructions: mpsc::Receiver<Instruction>,
+    stop: Arc<Notify>,
     mut outbox: Outbox,
 ) {
     let (mut process, input, output, complaints) = match start(&executable, &folder) {
@@ -50,10 +54,11 @@ pub async fn run(
             return;
         }
     };
+    let (refusals, unsent_refusals) = mpsc::channel(MOST_REFUSALS);
     tokio::select! {
         biased;
-        () = write_until_released(input, requests) => {}
-        () = read_until_ended(&mut process, output, complaints, &folder, &mut outbox) => {}
+        () = write_until_released(input, instructions, &stop, unsent_refusals) => {}
+        () = read_until_ended(&mut process, output, complaints, &folder, &mut outbox, &refusals) => {}
     }
 }
 
@@ -74,12 +79,28 @@ fn start(
     Ok((RunningProcess(process), input, output, complaints))
 }
 
-async fn write_until_released(mut input: ChildStdin, mut requests: mpsc::Receiver<Arc<str>>) {
-    while let Some(request) = requests.recv().await {
-        input
-            .write_all(stream_json::user_message(&message_id::random(), &request).as_bytes())
-            .await
-            .ok();
+async fn write_until_released(
+    mut input: impl AsyncWrite + Unpin,
+    mut instructions: mpsc::Receiver<Instruction>,
+    stop: &Notify,
+    mut refusals: mpsc::Receiver<String>,
+) {
+    loop {
+        let line = tokio::select! {
+            biased;
+            instruction = instructions.recv() => match instruction {
+                Some(Instruction::Send(request)) => {
+                    outgoing::user_message(&message_id::random(), &request)
+                }
+                Some(Instruction::Answer { approval, answer }) => {
+                    outgoing::answer(&approval, answer)
+                }
+                None => return,
+            },
+            Some(request) = refusals.recv() => outgoing::refusal(&request),
+            () = stop.notified() => outgoing::stop_turn(),
+        };
+        input.write_all(line.as_bytes()).await.ok();
     }
 }
 
@@ -89,6 +110,7 @@ async fn read_until_ended(
     complaints: ChildStderr,
     folder: &Path,
     outbox: &mut Outbox,
+    refusals: &mpsc::Sender<String>,
 ) {
     let last_complaint = tokio::spawn(last_line(complaints));
     let real_folder = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_owned());
@@ -98,9 +120,13 @@ async fn read_until_ended(
         tokio::select! {
             () = outbox.deliver(), if !outbox.is_empty() => {}
             line = lines.next_segment(), if outbox.has_room() => match line {
-                Ok(Some(line)) => stream_json::events(&String::from_utf8_lossy(&line), &folder)
-                    .into_iter()
-                    .for_each(|event| outbox.put(event)),
+                Ok(Some(line)) => {
+                    let received = stream_json::receive(&String::from_utf8_lossy(&line), &folder);
+                    received.events.into_iter().for_each(|event| outbox.put(event));
+                    if let Some(request) = received.refused {
+                        refusals.send(request).await.ok();
+                    }
+                }
                 Ok(None) => {
                     if !outbox.is_empty() {
                         outbox.deliver().await;
@@ -147,5 +173,44 @@ fn why_it_ended(status: io::Result<ExitStatus>, last_complaint: Option<String>) 
     match last_complaint {
         Some(complaint) => format!("{reason} Its last warning or error was: {complaint}").into(),
         None => reason.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent;
+    use tokio::{
+        io::{AsyncReadExt, duplex},
+        task::yield_now,
+    };
+
+    const MORE_THAN_IS_SENT: usize = 64 * 1024;
+
+    #[tokio::test]
+    async fn stopping_works_when_no_more_messages_fit_and_goes_out_after_them() {
+        let (input, mut sent) = duplex(MORE_THAN_IS_SENT);
+        let (_refusals, unsent_refusals) = mpsc::channel(1);
+        let (agent, _events) = agent::connect(|instructions, stop, _| {
+            tokio::spawn(async move {
+                write_until_released(input, instructions, &stop, unsent_refusals).await;
+            })
+        });
+        let mut messages = 0;
+        while let Some(line) = agent.free_line() {
+            line.send("Hello".into());
+            messages += 1;
+        }
+        agent.stop_turn();
+        yield_now().await;
+        agent.stop().await;
+
+        let mut text = String::new();
+        sent.read_to_string(&mut text).await.expect("it is text");
+        let lines: Vec<_> = text.lines().collect();
+        let (last, earlier) = lines.split_last().expect("something is sent");
+        assert!(last.contains("interrupt"), "{text}");
+        assert_eq!(earlier.len(), messages);
+        assert!(earlier.iter().all(|line| line.contains("Hello")), "{text}");
     }
 }

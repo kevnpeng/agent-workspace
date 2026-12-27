@@ -1,73 +1,93 @@
 use super::{
+    approvals,
     messages::{
-        Assistant, BackgroundEnd, BackgroundStatus, Block, Delta, EndOfTurn, Message, Origin,
-        Partial, PartialEvent, ResultBlock, ResultContent, System, TurnResult, Unreadable,
-        UnreadableType, User,
+        Assistant, BackgroundEnd, BackgroundStatus, Block, Decision, Delta, EndOfTurn, Message,
+        NotRun, Origin, Partial, PartialEvent, Question, Request, ResultBlock, ResultContent,
+        ResultMeta, System, TurnResult, Unreadable, UnreadableType, User,
     },
     tools::{self, ProjectFolder},
 };
-use serde::Serialize;
-use session_model::{Event, MemoryChange, StartedBy, StepResult};
+use session_model::{Event, MemoryChange, Outcome, StartedBy, StepResult};
 
 const NOT_SIGNED_IN: &str =
     "Claude Code isn't signed in. Run `claude` in a terminal to sign in, then reopen Marimba.";
 const STOPPED_BY_A_HOOK: &str = "A hook stopped this turn.";
+const UNREADABLE_APPROVAL: &str =
+    "Marimba couldn't read what Claude asked to do, so it wasn't allowed.";
 const UNREADABLE_REPLY: &str = "Marimba couldn't read part of this reply.";
 const UNREADABLE_RESULT: &str = "Marimba couldn't read how this turn ended.";
 
 const REPEATED_REQUEST: &str = "\n\nOriginal prompt:";
 
-#[derive(Serialize)]
-struct UserMessage<'a> {
-    r#type: &'static str,
-    message: UserContent<'a>,
-    priority: &'static str,
-    uuid: &'a str,
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Received {
+    pub events: Vec<Event>,
+    pub refused: Option<String>,
 }
 
-#[derive(Serialize)]
-struct UserContent<'a> {
-    role: &'static str,
-    content: &'a str,
-}
-
-pub fn user_message(id: &str, request: &str) -> String {
-    let message = UserMessage {
-        r#type: "user",
-        message: UserContent {
-            role: "user",
-            content: request,
-        },
-        priority: "later",
-        uuid: id,
-    };
-    let mut line = serde_json::to_string(&message).expect("text is valid JSON");
-    line.push('\n');
-    line
-}
-
-pub fn events(line: &str, folder: &ProjectFolder) -> Vec<Event> {
-    match serde_json::from_str(line) {
+pub fn receive(line: &str, folder: &ProjectFolder) -> Received {
+    let events = match serde_json::from_str(line) {
         Ok(Message::System(system)) => system.into_event().into_iter().collect(),
         Ok(Message::Assistant(assistant)) => assistant.into_events(folder),
         Ok(Message::User(user)) => user.into_events(folder),
         Ok(Message::StreamEvent(partial)) => partial.into_event().into_iter().collect(),
         Ok(Message::Result(result)) => vec![result.event()],
+        Ok(Message::ControlRequest(question)) => return question.receive(folder),
+        Ok(Message::ControlCancelRequest { request_id }) => vec![Event::ApprovalWithdrawn {
+            id: request_id.into(),
+        }],
         Ok(Message::ConversationReset) => vec![Event::MemoryChanged(MemoryChange::Cleared)],
         Ok(Message::Other) => Vec::new(),
-        Err(_) => what_was_lost(line).into_iter().collect(),
+        Err(_) => return what_was_lost(line),
+    };
+    Received {
+        events,
+        refused: None,
     }
 }
 
-fn what_was_lost(line: &str) -> Option<Event> {
-    let lost: Unreadable = serde_json::from_str(line).ok()?;
-    match (lost.r#type, lost.parent_tool_use_id) {
-        (UnreadableType::Assistant, None) => Some(Event::Failed(UNREADABLE_REPLY.into())),
-        (UnreadableType::Result, _) => Some(Event::TurnEnded {
-            started_by: StartedBy::User,
-            outcome: Err(UNREADABLE_RESULT.into()),
-        }),
-        (UnreadableType::Assistant, Some(_)) | (UnreadableType::Other, _) => None,
+fn what_was_lost(line: &str) -> Received {
+    let Ok(lost) = serde_json::from_str::<Unreadable>(line) else {
+        return Received::default();
+    };
+    let (event, refused) = match (lost.r#type, lost.parent_tool_use_id) {
+        (UnreadableType::Assistant, None) => (Event::Failed(UNREADABLE_REPLY.into()), None),
+        (UnreadableType::ControlRequest, _) => {
+            (Event::Failed(UNREADABLE_APPROVAL.into()), lost.request_id)
+        }
+        (UnreadableType::Result, _) => (
+            Event::TurnEnded {
+                started_by: StartedBy::User,
+                outcome: Outcome::Failed(UNREADABLE_RESULT.into()),
+            },
+            None,
+        ),
+        (UnreadableType::Assistant, Some(_)) | (UnreadableType::Other, _) => {
+            return Received::default();
+        }
+    };
+    Received {
+        events: vec![event],
+        refused,
+    }
+}
+
+impl Question {
+    fn receive(self, folder: &ProjectFolder) -> Received {
+        match self.request {
+            Request::CanUseTool(tool) => Received {
+                events: vec![Event::ApprovalRequested(approvals::approval(
+                    self.request_id,
+                    tool,
+                    folder,
+                ))],
+                refused: None,
+            },
+            Request::Other => Received {
+                events: Vec::new(),
+                refused: Some(self.request_id),
+            },
+        }
     }
 }
 
@@ -136,8 +156,12 @@ impl User {
                     tool_use_id,
                     is_error,
                 } => {
-                    let is_error = is_error.unwrap_or(false);
-                    let result = tools::result(is_error, &self.tool_use_result, folder)?;
+                    let result = if is_error.unwrap_or(false) {
+                        let meta = self.tool_result_meta.iter().find(|it| it.id == tool_use_id);
+                        meta.map_or(StepResult::Failed, ResultMeta::why_it_failed)
+                    } else {
+                        tools::result(&self.tool_use_result, folder)?
+                    };
                     Some(Event::StepEnded {
                         id: tool_use_id.into(),
                         result,
@@ -146,6 +170,16 @@ impl User {
                 ResultBlock::Other => None,
             })
             .collect()
+    }
+}
+
+impl ResultMeta {
+    fn why_it_failed(&self) -> StepResult {
+        match (&self.permission_decision, &self.non_execution_kind) {
+            (Some(Decision::Reject), _) => StepResult::Denied,
+            (_, Some(NotRun::UserRejected)) => StepResult::Stopped,
+            (Some(Decision::Other) | None, Some(NotRun::Other) | None) => StepResult::Failed,
+        }
     }
 }
 
@@ -180,9 +214,12 @@ impl TurnResult {
             (None, Some(Origin::Other)) => StartedBy::Agent,
         };
         let outcome = match self.terminal_reason {
-            Some(EndOfTurn::HookStopped) => Err(STOPPED_BY_A_HOOK.into()),
-            Some(EndOfTurn::Other) | None if self.is_error => Err(self.why_it_failed().into()),
-            Some(EndOfTurn::Other) | None => Ok(()),
+            Some(EndOfTurn::AbortedStreaming | EndOfTurn::AbortedTools) => Outcome::Stopped,
+            Some(EndOfTurn::HookStopped) => Outcome::Failed(STOPPED_BY_A_HOOK.into()),
+            Some(EndOfTurn::Other) | None if self.is_error => {
+                Outcome::Failed(self.why_it_failed().into())
+            }
+            Some(EndOfTurn::Other) | None => Outcome::Finished,
         };
         Event::TurnEnded {
             started_by,

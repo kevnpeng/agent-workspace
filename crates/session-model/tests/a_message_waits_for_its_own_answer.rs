@@ -1,12 +1,12 @@
-use session_model::{Entry, Event, Session, StartedBy, Status};
+use session_model::{Entry, Event, Outcome, Session, StartedBy, Status};
 
 const FINISHED_ANSWER: Event = Event::TurnEnded {
     started_by: StartedBy::User,
-    outcome: Ok(()),
+    outcome: Outcome::Finished,
 };
 const FINISHED_FOLLOW_UP: Event = Event::TurnEnded {
     started_by: StartedBy::Agent,
-    outcome: Ok(()),
+    outcome: Outcome::Finished,
 };
 
 #[test]
@@ -59,7 +59,7 @@ fn a_failed_turn_says_why_and_can_be_followed_by_another() {
     session.apply(Event::Replied("Looking.".into()));
     session.apply(Event::TurnEnded {
         started_by: StartedBy::User,
-        outcome: Err("The model is busy.".into()),
+        outcome: Outcome::Failed("The model is busy.".into()),
     });
     assert_eq!(
         answers(&session),
@@ -120,6 +120,7 @@ fn requests(session: &Session) -> Vec<&str> {
             | Entry::Look(_)
             | Entry::Step(_)
             | Entry::MemoryChange(_)
+            | Entry::Stopped
             | Entry::Failure(_) => None,
         })
         .collect()

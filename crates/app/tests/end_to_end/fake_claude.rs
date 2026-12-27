@@ -17,6 +17,8 @@ const CLEARED: &str =
     r#"{"type":"conversation_reset","new_conversation_id":"2696fcf5","trigger":"clear"}"#;
 const REDIRECTED: &str =
     r#"{"type":"create","filePath":"redirected.md","content":"one\n","structuredPatch":[]}"#;
+const HOOK_REASON: &str =
+    r#""decision_reason":"Searches are logged","decision_reason_type":"hook""#;
 const HARMLESS_WARNING: &str = "Ignoring 1 permissions.allow entry from .claude/settings.json";
 const HALF_A_LINE: &str =
     r#"{"type":"system","subtype":"commands_changed","commands":[{"name":"dep"#;
@@ -30,14 +32,18 @@ const CLOSES_ITS_OUTPUT_BEFORE_IT_EXITS: &str =
 fn main() {
     fs::write("process-id", process::id().to_string()).expect("the folder is writable");
     let mut seen = HashSet::new();
-    for line in io::stdin().lines() {
-        let line = line.expect("requests are text");
+    while let Some(line) = next_line() {
         let id = field("uuid", &line);
         if seen.insert(id.to_owned()) {
             println!("{STARTED}");
             answer(id, field("content", &line));
         }
     }
+}
+
+fn next_line() -> Option<String> {
+    let line = io::stdin().lines().next()?;
+    Some(line.expect("requests are text"))
 }
 
 fn field<'a>(name: &str, line: &'a str) -> &'a str {
@@ -116,6 +122,53 @@ fn answer(id: &str, request: &str) {
             wait_to_be_told("finish-following-up");
             println!("{FOLLOWED_UP}");
         }
+        ["Ask", "to", "run", ..] => {
+            let (_, command) = request.split_once("run ").expect("a command follows");
+            ask_to_run("a", command);
+            finish_asking(&["a"], id);
+        }
+        ["Ask", "about", amount, "folders"] => {
+            let amount = amount.parse().expect("the amount is a number");
+            ask_to_run("a", &format!("deploy{}", " folder".repeat(amount)));
+            finish_asking(&["a"], id);
+        }
+        ["Ask", "to", "read", file] => {
+            let input = format!(r#"{{"file_path":"{file}"}}"#);
+            println!("{}", tool("a", "Read", &input));
+            ask("a", "Read", &input, r#""permission_suggestions":[]"#);
+            finish_asking(&["a"], id);
+        }
+        ["Ask", "to", "search", "for", query] => {
+            let input = format!(r#"{{"query":"{query}"}}"#);
+            println!("{}", tool("a", "WebSearch", &input));
+            ask("a", "WebSearch", &input, HOOK_REASON);
+            finish_asking(&["a"], id);
+        }
+        ["Ask", "from", "a", "subagent"] => {
+            ask("a", "Bash", r#"{"command":"ls"}"#, r#""agent_id":"a5f3""#);
+            finish_asking(&["a"], id);
+        }
+        ["Ask", "three", "times"] => {
+            ask_to_run("a", "first");
+            ask_to_run("b", "second");
+            ask_to_run("c", "third");
+            finish_asking(&["a", "b", "c"], id);
+        }
+        ["Ask", "something", "unusual"] => {
+            println!(
+                r#"{{"type":"control_request","request_id":"unusual","request":{{"subtype":"elicitation"}}}}"#
+            );
+            let answer = next_line().expect("the request is refused");
+            assert!(answer.contains(r#""subtype":"error","request_id":"unusual""#));
+            reply("I'll do without.");
+            finish(id);
+        }
+        ["Work", "until", "stopped"] => {
+            write("Once ");
+            let order = next_line().expect("the turn is stopped");
+            assert!(is_an_order_to_stop(&order), "{order}");
+            stop(id);
+        }
         ["Fail"] => fail(id),
         ["Skip", "the", "ticket"] => {
             println!("{BLOCKED}");
@@ -151,6 +204,48 @@ fn answer(id: &str, request: &str) {
         }
         _ => panic!("the fake doesn't know how to answer {request}"),
     }
+}
+
+fn ask_to_run(step: &str, command: &str) {
+    let input = format!(r#"{{"command":"{command}"}}"#);
+    let suggestions = format!(
+        r#""permission_suggestions":[{{"type":"addRules","rules":[{{"toolName":"Bash","ruleContent":"{command} *"}}],"behavior":"allow","destination":"localSettings"}},{{"type":"addDirectories","directories":["/elsewhere"],"destination":"session"}},{{"type":"setMode","mode":"acceptEdits","destination":"session"}}]"#
+    );
+    println!("{}", tool(step, "Bash", &input));
+    ask(step, "Bash", &input, &suggestions);
+}
+
+fn ask(step: &str, name: &str, input: &str, more: &str) {
+    println!(
+        r#"{{"type":"control_request","request_id":"ask-{step}","request":{{"subtype":"can_use_tool","tool_name":"{name}","input":{input},"tool_use_id":"{step}",{more}}}}}"#
+    );
+}
+
+fn finish_asking(steps: &[&str], id: &str) {
+    for (index, step) in steps.iter().enumerate() {
+        let answer = next_line().expect("an answer arrives");
+        if is_an_order_to_stop(&answer) {
+            for step in &steps[index..] {
+                println!(r#"{{"type":"control_cancel_request","request_id":"ask-{step}"}}"#);
+                let stopped = r#""non_execution_kind":"user-rejected""#;
+                println!("{}", failed_result(step, stopped));
+            }
+            return stop(id);
+        }
+        assert!(answer.contains(&format!(r#""request_id":"ask-{step}""#)));
+        fs::write(format!("answer-{step}"), &answer).expect("the folder is writable");
+        if answer.contains(r#""behavior":"allow""#) {
+            println!("{}", tool_result(step, "null"));
+        } else {
+            let denied = r#""non_execution_kind":"permission-rule","permission_decision":{"decision":"reject","source":"user_reject"}"#;
+            println!("{}", failed_result(step, denied));
+        }
+    }
+    finish(id);
+}
+
+fn is_an_order_to_stop(line: &str) -> bool {
+    line.contains(r#""subtype":"interrupt""#)
 }
 
 fn use_tools(id: &str) {
@@ -195,9 +290,7 @@ fn use_tools(id: &str) {
         println!("{}", tool_result(step, &result));
     }
     println!("{}", tool("i", "Bash", r#"{"command":"npm start"}"#));
-    println!(
-        r#"{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"i","is_error":true}}]}}}}"#
-    );
+    println!("{}", failed_result("i", r#""call_ended":null"#));
     println!("{}", tool("j", "Bash", r#"{"command":"npm run build"}"#));
     wait_to_be_told("finish-tools");
     println!("{}", tool_result("j", "null"));
@@ -226,6 +319,12 @@ fn finish(id: &str) {
 fn fail(id: &str) {
     println!(
         r#"{{"type":"result","subtype":"success","is_error":true,"result":"The model is busy.","user_message_uuid":"{id}"}}"#
+    );
+}
+
+fn stop(id: &str) {
+    println!(
+        r#"{{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_tools","errors":["[ede_diagnostic]"],"user_message_uuid":"{id}"}}"#
     );
 }
 
@@ -262,5 +361,11 @@ fn tool(id: &str, name: &str, input: &str) -> String {
 fn tool_result(id: &str, details: &str) -> String {
     format!(
         r#"{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"{id}"}}]}},"parent_tool_use_id":null,"tool_use_result":{details}}}"#
+    )
+}
+
+fn failed_result(id: &str, why: &str) -> String {
+    format!(
+        r#"{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"{id}","is_error":true}}]}},"parent_tool_use_id":null,"tool_result_meta":[{{"id":"{id}",{why}}}]}}"#
     )
 }

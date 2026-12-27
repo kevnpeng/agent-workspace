@@ -5,7 +5,7 @@ use gpui_kit::{
     base::{SelectableText, TestTextExt},
     div, px,
 };
-use session_model::{Entry, Session, Status};
+use session_model::{Entry, Session};
 use std::sync::Arc;
 
 const NUMBER_WIDTH: Pixels = px(44.);
@@ -25,15 +25,18 @@ pub fn row(
     cx: &mut App,
 ) -> AnyElement {
     let Some(entry) = session.entries().get(index) else {
-        return end(session.status()).into_any_element();
+        return end(session).into_any_element();
     };
     let answer = match entry {
-        Entry::Request { number, text } => return request(*number, text).into_any_element(),
+        Entry::Request { number, text } => {
+            return request(*number, text, needs_an_answer(session, index)).into_any_element();
+        }
         Entry::Writing(written) => reply(replies.show(index, written, cx)),
         Entry::Reply(finished) => reply(replies.show(index, finished, cx)),
         Entry::Look(look) => activity::look(look),
         Entry::Step(step) => activity::step(step),
         Entry::MemoryChange(change) => activity::memory_change(*change, agent_name),
+        Entry::Stopped => activity::labelled("Stopped"),
         Entry::Failure(reason) => activity::labelled("Failed").child(
             div()
                 .flex_1()
@@ -53,7 +56,17 @@ pub fn text(id: impl Into<ElementId>, text: &Arc<str>) -> impl IntoElement {
     SelectableText::new(id, text.clone()).test_text(text)
 }
 
-fn request(number: usize, request: &Arc<str>) -> Div {
+fn needs_an_answer(session: &Session, request: usize) -> bool {
+    let mut later = session.entries().iter().skip(request + 1);
+    !session.approvals().is_empty() && !later.any(|entry| matches!(entry, Entry::Request { .. }))
+}
+
+fn request(number: usize, request: &Arc<str>, needs_an_answer: bool) -> Div {
+    let number_colour = if needs_an_answer {
+        theme::PRIMARY
+    } else {
+        theme::ON_SURFACE_MUTED
+    };
     let row = div()
         .flex()
         .pt(TURN_SPACING)
@@ -63,7 +76,7 @@ fn request(number: usize, request: &Arc<str>) -> Div {
                 .w(NUMBER_WIDTH)
                 .typography(theme::UI)
                 .line_height(px(24.))
-                .text_color(theme::ON_SURFACE_MUTED)
+                .text_color(number_colour)
                 .child(number.to_string()),
         )
         .child(
@@ -85,15 +98,17 @@ fn reply(text: impl IntoElement) -> Div {
     div().typography(theme::BODY).child(text)
 }
 
-fn end(status: &Status) -> Div {
+fn end(session: &Session) -> Div {
     let end = div().pb(TURN_SPACING);
-    in_column(match status {
-        Status::Answering | Status::FollowingUp => end
-            .pl(NUMBER_WIDTH)
-            .pt(ENTRY_SPACING)
-            .child(activity::labelled("Working")),
-        Status::Ready | Status::Ended { .. } => end,
-    })
+    in_column(
+        if session.is_in_a_turn() && session.approvals().is_empty() {
+            end.pl(NUMBER_WIDTH)
+                .pt(ENTRY_SPACING)
+                .child(activity::labelled("Working"))
+        } else {
+            end
+        },
+    )
 }
 
 fn space_between(earlier: Option<&Entry>, entry: &Entry) -> Pixels {
@@ -111,6 +126,7 @@ fn is_activity(entry: &Entry) -> bool {
         | Entry::Writing(_)
         | Entry::Reply(_)
         | Entry::MemoryChange(_)
+        | Entry::Stopped
         | Entry::Failure(_) => false,
     }
 }
