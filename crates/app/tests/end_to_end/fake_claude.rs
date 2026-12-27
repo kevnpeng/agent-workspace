@@ -19,8 +19,11 @@ const HARMLESS_WARNING: &str = "Ignoring 1 permissions.allow entry from .claude/
 const HALF_A_LINE: &str =
     r#"{"type":"system","subtype":"commands_changed","commands":[{"name":"dep"#;
 const MOST_A_PIPE_HOLDS: usize = 64 * 1024;
-const WORK_UNTIL_TOLD_TO_STOP: &str =
+const MORE_THAN_ARRIVE_TOGETHER: usize = 20;
+const WORKS_UNTIL_TOLD_TO_STOP: &str =
     "trap 'touch cleaned-up; exit' TERM; touch working; while :; do sleep 0.01; done";
+const CLOSES_ITS_OUTPUT_BEFORE_IT_EXITS: &str =
+    "exec >&-; touch silent; while [ ! -e finish-exiting ]; do sleep 0.01; done; exit 1";
 
 fn main() {
     fs::write("process-id", process::id().to_string()).expect("the folder is writable");
@@ -53,7 +56,6 @@ fn answer(id: &str, request: &str) {
                 reply(&format!("Reply {number}."));
             }
             finish(id);
-            fs::write("answered", "").expect("the folder is writable");
         }
         ["Reply", "with", ..] => {
             let (_, text) = request.split_once("with ").expect("the text follows");
@@ -69,6 +71,14 @@ fn answer(id: &str, request: &str) {
             finish(id);
             wait_until_all_is_read();
             fs::write("answered", "").expect("the folder is writable");
+        }
+        ["Write", amount, "paragraphs"] => {
+            let amount = amount.parse().expect("the amount is a number");
+            let paragraphs: Vec<_> = (1..=amount)
+                .map(|number: usize| format!("Paragraph {number}. {}", "word ".repeat(20)))
+                .collect();
+            reply(&paragraphs.join(r"\n\n"));
+            finish(id);
         }
         ["Start", "writing"] => {
             write("Once ");
@@ -96,8 +106,8 @@ fn answer(id: &str, request: &str) {
             );
             println!("{STARTED}");
             reply("The build failed.");
+            wait_to_be_told("finish-following-up");
             println!("{FOLLOWED_UP}");
-            fs::write("followed-up", "").expect("the folder is writable");
         }
         ["Fail"] => fail(id),
         ["Skip", "the", "ticket"] => {
@@ -122,12 +132,15 @@ fn answer(id: &str, request: &str) {
             eprintln!("Out of memory");
             process::exit(1);
         }
+        ["Stop", "answering"] => {
+            for number in 1..=MORE_THAN_ARRIVE_TOGETHER {
+                reply(&format!("Reply {number}."));
+            }
+            become_a_shell_that(CLOSES_ITS_OUTPUT_BEFORE_IT_EXITS);
+        }
         ["Keep", "working"] => {
             reply("Working on it.");
-            let error = Command::new("sh")
-                .args(["-c", WORK_UNTIL_TOLD_TO_STOP])
-                .exec();
-            panic!("the shell didn't start: {error}");
+            become_a_shell_that(WORKS_UNTIL_TOLD_TO_STOP);
         }
         _ => panic!("the fake doesn't know how to answer {request}"),
     }
@@ -207,6 +220,11 @@ fn fail(id: &str) {
     println!(
         r#"{{"type":"result","subtype":"success","is_error":true,"result":"The model is busy.","user_message_uuid":"{id}"}}"#
     );
+}
+
+fn become_a_shell_that(script: &str) -> ! {
+    let error = Command::new("sh").args(["-c", script]).exec();
+    panic!("the shell didn't start: {error}");
 }
 
 fn kill_itself() {

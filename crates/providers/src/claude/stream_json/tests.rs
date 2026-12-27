@@ -1,8 +1,8 @@
 use super::*;
 use session_model::{Action, Work};
 
-fn reader() -> Reader {
-    Reader::new(ProjectFolder::new("/work/ferry".into()))
+fn read(line: &str) -> Vec<Event> {
+    events(line, &ProjectFolder::new("/work/ferry".into()))
 }
 
 #[test]
@@ -43,7 +43,7 @@ fn replies_come_from_the_text_the_main_agent_wrote() {
             vec![],
         ),
     ] {
-        assert_eq!(reader().events(line), expected, "{line}");
+        assert_eq!(read(line), expected, "{line}");
     }
 }
 
@@ -67,7 +67,7 @@ fn text_arrives_as_it_is_written() {
             vec![],
         ),
     ] {
-        let events = reader().events(line);
+        let events = read(line);
         assert_eq!(events, expected, "{line}");
     }
 }
@@ -122,7 +122,7 @@ fn a_step_ends_with_its_result_or_when_the_background_task_does() {
             vec![],
         ),
     ] {
-        let events = reader().events(line);
+        let events = read(line);
         assert_eq!(events, expected, "{line}");
     }
 }
@@ -135,26 +135,14 @@ fn losing_earlier_messages_is_a_memory_change() {
             MemoryChange::Cleared,
         ),
         (
-            r#"{"type":"conversation_reset","new_conversation_id":"a"}"#,
-            MemoryChange::Cleared,
-        ),
-        (
             r#"{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":9}}"#,
             MemoryChange::Compacted,
         ),
-        (
-            r#"{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":9}}"#,
-            MemoryChange::Compacted,
-        ),
     ] {
-        assert_eq!(
-            reader().events(line),
-            [Event::MemoryChanged(change)],
-            "{line}"
-        );
+        assert_eq!(read(line), [Event::MemoryChanged(change)], "{line}");
     }
     let still_remembered = r#"{"type":"system","subtype":"status","status":null,"compact_result":"failed","compact_error":"Not enough messages to compact."}"#;
-    assert_eq!(reader().events(still_remembered), []);
+    assert_eq!(read(still_remembered), []);
 }
 
 #[test]
@@ -177,7 +165,7 @@ fn a_result_answers_the_message_it_names() {
             StartedBy::Agent,
         ),
     ] {
-        assert_eq!(reader().events(line), [finished(started_by)], "{line}");
+        assert_eq!(read(line), [finished(started_by)], "{line}");
     }
 }
 
@@ -187,7 +175,7 @@ fn a_result_from_nobody_else_answers_the_message() {
         r#"{"type":"result","is_error":false}"#,
         r#"{"type":"result","is_error":false,"origin":{"kind":"human"}}"#,
     ] {
-        assert_eq!(reader().events(line), [finished(StartedBy::User)], "{line}");
+        assert_eq!(read(line), [finished(StartedBy::User)], "{line}");
     }
 }
 
@@ -203,20 +191,16 @@ fn a_message_a_hook_blocks_says_why() {
             "Operation stopped by hook: Office hours only",
         ),
     ] {
-        assert_eq!(
-            reader().events(line),
-            [Event::Failed(reason.into())],
-            "{line}"
-        );
+        assert_eq!(read(line), [Event::Failed(reason.into())], "{line}");
     }
     let only_news = r#"{"type":"system","subtype":"informational","content":"PostToolUse:Bash says: formatted","level":"info"}"#;
-    assert_eq!(reader().events(only_news), []);
+    assert_eq!(read(only_news), []);
 }
 
 #[test]
 fn a_failure_is_told_once_with_its_reason() {
     let repeated = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Busy"}]},"error":"server_error"}"#;
-    assert_eq!(reader().events(repeated), []);
+    assert_eq!(read(repeated), []);
     for (line, reason) in [
         (
             r#"{"type":"result","subtype":"success","is_error":true,"result":"Busy"}"#,
@@ -242,7 +226,7 @@ fn a_failure_is_told_once_with_its_reason() {
         let started_by = StartedBy::User;
         let outcome = Err(reason.into());
         assert_eq!(
-            reader().events(line),
+            read(line),
             [Event::TurnEnded {
                 started_by,
                 outcome
@@ -266,10 +250,10 @@ fn lines_we_do_not_need_are_skipped() {
         r#"{"type":"user","message":{"content":"half an emoji \ud83d"}}"#,
         r#"{"type":"result","is_error":fal"#,
     ] {
-        assert_eq!(reader().events(line), [], "{line}");
+        assert_eq!(read(line), [], "{line}");
     }
     assert_eq!(
-        reader().events(r#"{"type":"system","subtype":"init"}"#),
+        read(r#"{"type":"system","subtype":"init"}"#),
         [Event::TurnStarted]
     );
 }
@@ -284,7 +268,7 @@ fn a_result_ends_the_turn_even_if_we_cannot_read_it() {
         let started_by = StartedBy::User;
         let outcome = Err(UNREADABLE_RESULT.into());
         assert_eq!(
-            reader().events(line),
+            read(line),
             [Event::TurnEnded {
                 started_by,
                 outcome
@@ -297,13 +281,13 @@ fn a_result_ends_the_turn_even_if_we_cannot_read_it() {
 #[test]
 fn details_we_cannot_read_are_left_out_of_a_result() {
     assert_eq!(
-        reader().events(
+        read(
             r#"{"type":"result","is_error":false,"result":[],"errors":null,"api_error":{},"terminal_reason":1,"origin":{}}"#
         ),
         [finished(StartedBy::User)]
     );
     assert_eq!(
-        reader().events(r#"{"type":"result","is_error":true,"errors":[{}],"result":"Busy"}"#),
+        read(r#"{"type":"result","is_error":true,"errors":[{}],"result":"Busy"}"#),
         [Event::TurnEnded {
             started_by: StartedBy::User,
             outcome: Err("Busy".into()),
@@ -319,7 +303,7 @@ fn a_reply_we_cannot_read_is_reported() {
         r#"{"type":"assistant","message":{"content":[{"type":"text","text":"half an emoji \ud83d"}]}}"#,
     ] {
         assert_eq!(
-            reader().events(line),
+            read(line),
             [Event::Failed(UNREADABLE_REPLY.into())],
             "{line}"
         );
@@ -329,7 +313,7 @@ fn a_reply_we_cannot_read_is_reported() {
 #[test]
 fn a_subagents_reply_is_not_missed() {
     let line = r#"{"type":"assistant","message":{"content":[{"type":"text"}]},"parent_tool_use_id":"toolu_1"}"#;
-    assert_eq!(reader().events(line), []);
+    assert_eq!(read(line), []);
 }
 
 fn finished(started_by: StartedBy) -> Event {

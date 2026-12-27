@@ -1,5 +1,8 @@
-use crate::driver::{Folder, click, open_folder, send, start, start_with, wait_until_shown};
+use crate::driver::{
+    Folder, click, open_folder, send, start, start_with, wait_until, wait_until_shown,
+};
 use gpui_kit::TestAppContext;
+use std::fs;
 
 #[gpui_kit::test]
 async fn a_failed_turn_can_be_followed_by_another(cx: &mut TestAppContext) {
@@ -34,6 +37,27 @@ async fn a_crash_ends_the_session_and_offers_a_new_one(cx: &mut TestAppContext) 
     wait_until_shown(&[], window, cx).await;
     send("Say hello", window, cx);
     wait_until_shown(&["Say hello", "Hello."], window, cx).await;
+}
+
+#[gpui_kit::test]
+async fn the_last_replies_show_before_the_agent_exits(cx: &mut TestAppContext) {
+    let folder = Folder::new("exiting");
+    let window = start(cx);
+    open_folder(window, &folder, cx);
+
+    send("Stop answering", window, cx);
+    let silent = folder.path().join("silent");
+    wait_until("the agent never closed its output", || silent.exists());
+    let replies: Vec<_> = (1..=20).map(|number| format!("Reply {number}.")).collect();
+    let answered: Vec<_> = ["Stop answering"]
+        .into_iter()
+        .chain(replies.iter().map(String::as_str))
+        .collect();
+    wait_until_shown(&[&answered[..], &["Working"]].concat(), window, cx).await;
+
+    fs::write(folder.path().join("finish-exiting"), "").expect("the folder is writable");
+    let reason = "Claude Code stopped unexpectedly (exit status: 1).";
+    wait_until_shown(&[&answered[..], &[reason]].concat(), window, cx).await;
 }
 
 #[gpui_kit::test]
@@ -86,7 +110,7 @@ async fn a_folder_that_was_deleted_is_named(cx: &mut TestAppContext) {
     let folder = Folder::new("deleted");
     let window = start(cx);
     open_folder(window, &folder, cx);
-    std::fs::remove_dir(folder.path()).expect("the folder is empty");
+    fs::remove_dir(folder.path()).expect("the folder is empty");
 
     send("Say hello", window, cx);
     let reason = format!(

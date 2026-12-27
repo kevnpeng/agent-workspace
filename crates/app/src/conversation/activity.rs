@@ -1,10 +1,12 @@
 use crate::theme::{self, TypographyExt};
 use gpui_kit::{Div, ParentElement, Pixels, SharedString, Styled, base::TestTextExt, div, px};
-use session_model::{ChangeKind, FileChange, Look, MemoryChange, Step, Work};
+use session_model::{
+    ChangeKind, FileChange, Look, MemoryChange, Step, StepResult, StepState, Work,
+};
 
 const VERB_WIDTH: Pixels = px(74.);
 
-enum Target {
+enum Subject {
     Code(SharedString),
     Words(SharedString),
 }
@@ -16,7 +18,7 @@ enum Outcome {
 }
 
 pub fn look(look: &Look) -> Div {
-    let (verb, target) = match (look.files(), look.patterns()) {
+    let (verb, subject) = match (&look.files()[..], &look.patterns()[..]) {
         ([file], []) => (reading(look), code(file)),
         ([], [pattern]) => (searching(look), code(pattern)),
         ([], patterns) => (searching(look), words(times(patterns.len()))),
@@ -35,44 +37,26 @@ pub fn look(look: &Look) -> Div {
         (_, 1) => Outcome::Word("failed".into()),
         (failed, _) => Outcome::Word(format!("{failed} failed").into()),
     };
-    line(verb, target, outcome)
+    line(verb, subject, outcome)
 }
 
-pub fn step(step: &Step) -> Div {
-    match step {
-        Step::Running(work) => {
-            let outcome = match work {
-                Work::Delegate(_) => Outcome::Word("running".into()),
-                Work::Edit(_)
-                | Work::Write(_)
-                | Work::Run(_)
-                | Work::Fetch(_)
-                | Work::UseTool(_) => Outcome::Unremarkable,
-            };
-            line(verbs(work).doing, target(work), outcome)
-        }
-        Step::Done(work) => {
-            let outcome = match work {
-                Work::Delegate(_) => Outcome::Word("done".into()),
-                Work::Edit(_)
-                | Work::Write(_)
-                | Work::Run(_)
-                | Work::Fetch(_)
-                | Work::UseTool(_) => Outcome::Unremarkable,
-            };
-            line(verbs(work).did, target(work), outcome)
-        }
-        Step::Changed(change) => changed(change),
-        Step::Failed(work) => line(
-            verbs(work).tried,
-            target(work),
-            Outcome::Word("failed".into()),
-        ),
-        Step::Stopped(work) => line(
-            verbs(work).tried,
-            target(work),
-            Outcome::Word("stopped".into()),
-        ),
+pub fn step(Step { work, state }: &Step) -> Div {
+    let Verbs { doing, did, tried } = verbs(work);
+    let (verb, outcome) = match state {
+        StepState::Running => (doing, if_delegated(work, "running")),
+        StepState::Ended(StepResult::Done) => (did, if_delegated(work, "done")),
+        StepState::Ended(StepResult::Changed(change)) => return changed(change),
+        StepState::Ended(StepResult::Failed) => (tried, Outcome::Word("failed".into())),
+        StepState::Ended(StepResult::Stopped) => (tried, Outcome::Word("stopped".into())),
+    };
+    line(verb, subject(work), outcome)
+}
+
+fn if_delegated(work: &Work, word: &'static str) -> Outcome {
+    if matches!(work, Work::Delegate(_)) {
+        Outcome::Word(word.into())
+    } else {
+        Outcome::Unremarkable
     }
 }
 
@@ -118,7 +102,7 @@ fn verbs(work: &Work) -> Verbs {
     Verbs { doing, did, tried }
 }
 
-fn target(work: &Work) -> Target {
+fn subject(work: &Work) -> Subject {
     match work {
         Work::Edit(file) | Work::Write(file) => code(file),
         Work::Run(command) => code(command),
@@ -140,14 +124,14 @@ fn changed(change: &FileChange) -> Div {
     line(verb, code(&change.file), outcome)
 }
 
-fn line(verb: &'static str, target: Target, outcome: Outcome) -> Div {
-    let target_area = div().flex_1().min_w_0().truncate();
-    let line = labelled(verb).gap_2().child(match target {
-        Target::Code(text) => target_area
+fn line(verb: &'static str, subject: Subject, outcome: Outcome) -> Div {
+    let subject_area = div().flex_1().min_w_0().truncate();
+    let line = labelled(verb).gap_2().child(match subject {
+        Subject::Code(text) => subject_area
             .typography(theme::CODE)
             .child(text.clone())
             .test_text(text),
-        Target::Words(text) => target_area.child(text.clone()).test_text(text),
+        Subject::Words(text) => subject_area.child(text.clone()).test_text(text),
     });
     match outcome {
         Outcome::Unremarkable => line,
@@ -173,17 +157,17 @@ fn lines(amount: String, colour: gpui_kit::Rgba) -> impl gpui_kit::IntoElement {
         .test_text(amount)
 }
 
-fn code(text: &str) -> Target {
+fn code(text: &str) -> Subject {
     let mut lines = text.trim().lines();
     let first = lines.next().unwrap_or_default();
-    Target::Code(match lines.next() {
+    Subject::Code(match lines.next() {
         Some(_) => format!("{first} …").into(),
         None => first.to_owned().into(),
     })
 }
 
-fn words(text: String) -> Target {
-    Target::Words(text.into())
+fn words(text: String) -> Subject {
+    Subject::Words(text.into())
 }
 
 fn reading(look: &Look) -> &'static str {

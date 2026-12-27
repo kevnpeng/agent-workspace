@@ -1,18 +1,18 @@
 use session_model::{
-    Action, ChangeKind, Entry, Event, FileChange, MemoryChange, Session, StartedBy, Step,
-    StepResult, Target, Work,
+    Action, ChangeKind, Entry, Event, FileChange, Look, MemoryChange, Session, StartedBy, Step,
+    StepResult, StepState, Target, Work,
 };
 
 #[test]
 fn the_finished_reply_replaces_the_text_written_so_far() {
     let mut session = Session::start("one".into());
-    assert_eq!(session.apply(writing("\n\n")), 1..1);
-    assert_eq!(session.apply(writing("Hel")), 1..2);
-    assert_eq!(session.apply(writing("lo")), 1..2);
+    assert_eq!(session.apply(writing("\n\n")), 1);
+    assert_eq!(session.apply(writing("Hel")), 1);
+    assert_eq!(session.apply(writing("lo")), 1);
     assert_eq!(session.entries()[1..], [Entry::Writing("Hello".into())]);
 
-    assert_eq!(session.apply(Event::Replied("Hello.".into())), 1..2);
-    assert_eq!(session.apply(writing("Next")), 2..3);
+    assert_eq!(session.apply(Event::Replied("Hello.".into())), 1);
+    assert_eq!(session.apply(writing("Next")), 2);
     assert_eq!(
         session.entries()[1..],
         [Entry::Reply("Hello.".into()), Entry::Writing("Next".into())]
@@ -37,7 +37,7 @@ fn unfinished_text_is_kept_when_a_turn_is_cut_short() {
     ] {
         let mut session = Session::start("one".into());
         session.apply(writing("Half a rep"));
-        assert_eq!(session.apply(event).start, 1);
+        assert_eq!(session.apply(event), 1);
         let kept: Vec<_> = [Entry::Reply("Half a rep".into())]
             .into_iter()
             .chain(failure)
@@ -51,8 +51,8 @@ fn a_failure_during_a_turn_keeps_the_text_before_it() {
     let mut session = Session::start("one".into());
     session.apply(writing("Half a rep"));
     let failed = Event::Failed("The rest is missing.".into());
-    assert_eq!(session.apply(failed), 1..3);
-    assert_eq!(session.apply(writing("Next")), 3..4);
+    assert_eq!(session.apply(failed), 1);
+    assert_eq!(session.apply(writing("Next")), 3);
     assert_eq!(
         session.entries()[1..],
         [
@@ -77,8 +77,8 @@ fn reads_and_searches_in_a_row_share_an_entry() {
     let [_, Entry::Look(look)] = session.entries() else {
         panic!("{:?}", session.entries());
     };
-    assert_eq!(look.files(), ["deliver.ts".into(), "backoff.ts".into()]);
-    assert_eq!(look.patterns(), ["retry".into()]);
+    assert_eq!(look.files(), [&"deliver.ts".into(), &"backoff.ts".into()]);
+    assert_eq!(look.patterns(), [&"retry".into()]);
     assert_eq!(look.failed(), 1);
     assert!(look.is_running());
 
@@ -98,11 +98,11 @@ fn a_memory_change_separates_what_came_before_it() {
     let mut session = Session::start("one".into());
     session.apply(started("a", read("deliver.ts")));
     session.apply(ended("a", StepResult::Done));
-    assert_eq!(session.apply(compacted), 2..3);
+    assert_eq!(session.apply(compacted), 2);
     session.apply(started("b", read("backoff.ts")));
     session.apply(writing("Half a rep"));
     let cleared = Event::MemoryChanged(MemoryChange::Cleared);
-    assert_eq!(session.apply(cleared), 4..6);
+    assert_eq!(session.apply(cleared), 4);
 
     let [
         _,
@@ -115,9 +115,9 @@ fn a_memory_change_separates_what_came_before_it() {
     else {
         panic!("{:?}", session.entries());
     };
-    assert_eq!(before.files(), ["deliver.ts".into()]);
+    assert_eq!(before.files(), [&"deliver.ts".into()]);
     assert_eq!(*compacted, Entry::MemoryChange(MemoryChange::Compacted));
-    assert_eq!(after.files(), ["backoff.ts".into()]);
+    assert_eq!(after.files(), [&"backoff.ts".into()]);
     assert_eq!(*text, Entry::Reply("Half a rep".into()));
     assert_eq!(*cleared, Entry::MemoryChange(MemoryChange::Cleared));
 }
@@ -132,13 +132,13 @@ fn a_step_can_end_after_its_turn() {
         started_by: StartedBy::User,
         outcome: Ok(()),
     });
+    assert_eq!(session.entries()[1], step(&task, StepState::Running));
+
+    assert_eq!(session.apply(ended("agent", StepResult::Done)), 1);
     assert_eq!(
         session.entries()[1],
-        Entry::Step(Step::Running(task.clone()))
+        step(&task, StepState::Ended(StepResult::Done))
     );
-
-    assert_eq!(session.apply(ended("agent", StepResult::Done)), 1..3);
-    assert_eq!(session.entries()[1], Entry::Step(Step::Done(task)));
 }
 
 #[test]
@@ -152,7 +152,13 @@ fn an_edit_becomes_what_it_changed() {
     let mut session = Session::start("one".into());
     session.apply(started("a", Action::Work(Work::Edit("backoff.ts".into()))));
     session.apply(ended("a", StepResult::Changed(change.clone())));
-    assert_eq!(session.entries()[1], Entry::Step(Step::Changed(change)));
+    assert_eq!(
+        session.entries()[1],
+        step(
+            &Work::Edit("backoff.ts".into()),
+            StepState::Ended(StepResult::Changed(change))
+        )
+    );
 }
 
 #[test]
@@ -164,11 +170,14 @@ fn steps_stop_when_the_session_does() {
     let changed = session.apply(Event::SessionEnded {
         reason: "It stopped.".into(),
     });
-    assert_eq!(changed, 1..3);
-    let [_, step, Entry::Look(look)] = session.entries() else {
+    assert_eq!(changed, 1);
+    let [_, stopped, Entry::Look(look)] = session.entries() else {
         panic!("{:?}", session.entries());
     };
-    assert_eq!(*step, Entry::Step(Step::Stopped(command)));
+    assert_eq!(
+        *stopped,
+        step(&command, StepState::Ended(StepResult::Stopped))
+    );
     assert!(!look.is_running());
 }
 
@@ -179,9 +188,74 @@ fn an_end_with_no_start_changes_nothing() {
     session.apply(ended("a", StepResult::Done));
     let before = session.entries().to_vec();
     for id in ["a", "unknown"] {
-        assert_eq!(session.apply(ended(id, StepResult::Failed)), 2..2);
+        assert_eq!(session.apply(ended(id, StepResult::Failed)), 2);
     }
     assert_eq!(session.entries(), before);
+}
+
+#[test]
+fn a_look_fails_when_every_try_at_it_failed() {
+    let file = read("deliver.ts");
+    let search = Action::Look(Target::Pattern("retry".into()));
+    for (tries, failed) in [
+        (
+            vec![(&file, StepResult::Failed), (&file, StepResult::Done)],
+            0,
+        ),
+        (
+            vec![(&file, StepResult::Done), (&file, StepResult::Failed)],
+            0,
+        ),
+        (
+            vec![(&file, StepResult::Failed), (&file, StepResult::Failed)],
+            1,
+        ),
+        (
+            vec![(&file, StepResult::Failed), (&search, StepResult::Done)],
+            1,
+        ),
+        (
+            vec![(&search, StepResult::Failed), (&search, StepResult::Done)],
+            0,
+        ),
+        (
+            vec![(&search, StepResult::Failed), (&search, StepResult::Failed)],
+            2,
+        ),
+    ] {
+        let mut session = Session::start("one".into());
+        for (id, (action, result)) in tries.iter().enumerate() {
+            session.apply(started(&id.to_string(), (*action).clone()));
+            session.apply(ended(&id.to_string(), result.clone()));
+        }
+        assert_eq!(look(&session).failed(), failed, "{tries:?}");
+    }
+}
+
+#[test]
+fn a_look_being_tried_again_has_not_failed() {
+    let mut session = Session::start("one".into());
+    session.apply(started("a", read("deliver.ts")));
+    session.apply(ended("a", StepResult::Failed));
+    assert_eq!(look(&session).failed(), 1);
+    session.apply(started("b", read("deliver.ts")));
+    assert_eq!(look(&session).failed(), 0);
+    session.apply(ended("b", StepResult::Failed));
+    assert_eq!(look(&session).failed(), 1);
+}
+
+fn look(session: &Session) -> &Look {
+    match session.entries().last() {
+        Some(Entry::Look(look)) => look,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn step(work: &Work, state: StepState) -> Entry {
+    Entry::Step(Step {
+        work: work.clone(),
+        state,
+    })
 }
 
 fn writing(text: &str) -> Event {

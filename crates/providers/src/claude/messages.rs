@@ -98,7 +98,6 @@ pub enum ResultContent {
 pub enum ResultBlock {
     ToolResult {
         tool_use_id: String,
-        #[serde(default)]
         is_error: Option<bool>,
     },
     #[serde(other)]

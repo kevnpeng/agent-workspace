@@ -1,8 +1,4 @@
-use super::{
-    EXECUTABLE, message_id,
-    stream_json::{self, Reader},
-    tools::ProjectFolder,
-};
+use super::{EXECUTABLE, message_id, stream_json, tools::ProjectFolder};
 use crate::outbox::Outbox;
 use session_model::Event;
 use std::{
@@ -96,17 +92,19 @@ async fn read_until_ended(
 ) {
     let last_complaint = tokio::spawn(last_line(complaints));
     let real_folder = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_owned());
-    let reader = Reader::new(ProjectFolder::new(real_folder));
+    let folder = ProjectFolder::new(real_folder);
     let mut lines = BufReader::new(output).split(b'\n');
     let reason = loop {
         tokio::select! {
             () = outbox.deliver(), if !outbox.is_empty() => {}
             line = lines.next_segment(), if outbox.has_room() => match line {
-                Ok(Some(line)) => reader
-                    .events(&String::from_utf8_lossy(&line))
+                Ok(Some(line)) => stream_json::events(&String::from_utf8_lossy(&line), &folder)
                     .into_iter()
                     .for_each(|event| outbox.put(event)),
                 Ok(None) => {
+                    if !outbox.is_empty() {
+                        outbox.deliver().await;
+                    }
                     let status = process.0.wait().await;
                     break why_it_ended(status, last_complaint.await.ok().flatten());
                 }

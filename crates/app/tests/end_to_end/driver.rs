@@ -1,5 +1,5 @@
 use gpui_kit::{
-    AnyWindowHandle, AppContext, Modifiers, ScrollDelta, ScrollEvent, TestAppContext,
+    AnyWindowHandle, AppContext, Modifiers, Pixels, ScrollDelta, ScrollEvent, TestAppContext,
     VisualTestContext,
     base::test_support::texts,
     point, px,
@@ -106,12 +106,33 @@ pub fn shown(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<String> {
     .expect("the window is open")
 }
 
-pub fn scroll_up(window: AnyWindowHandle, cx: &mut TestAppContext) {
+pub fn on_screen(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<(String, Pixels)> {
+    cx.update_window(window, |_, window, _| {
+        let height = window.bounds().size.height;
+        texts(window)
+            .iter()
+            .map(|text| (text.text().to_string(), text.bounds().top()))
+            .filter(|(_, top)| (px(0.)..height).contains(top))
+            .collect()
+    })
+    .expect("the window is open")
+}
+
+pub fn can_send(window: AnyWindowHandle, cx: &mut TestAppContext) -> bool {
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.find("send").disabled() != Some(true)
+    })
+    .expect("the window is open")
+}
+
+pub fn scroll(by: Pixels, window: AnyWindowHandle, cx: &mut TestAppContext) {
     let mut cx = VisualTestContext::from_window(window, cx);
     let middle = cx.update(|window, _| window.bounds().size / 2.);
     cx.simulate_event(ScrollEvent {
         position: point(middle.width, middle.height),
-        delta: ScrollDelta::Pixels(point(px(0.), px(1_000.))),
+        delta: ScrollDelta::Pixels(point(px(0.), by)),
         ..ScrollEvent::default()
     });
     cx.run_until_parked();

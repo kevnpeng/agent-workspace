@@ -1,7 +1,7 @@
 use gpui_kit::{
     App, FontWeight, Pixels, Rgba, StyleRefinement, Styled,
     base::{
-        ColorTokens, Theme,
+        ColorTokens, Theme, ThemeAppearance,
         input::CursorBlink,
         text::{TextViewDefaults, TextViewStyle},
     },
@@ -78,20 +78,19 @@ pub fn install(cx: &mut App) {
         .expect("the bundled fonts are readable");
     let shared = Theme::global_mut(cx);
     shared.cursor_blink = CursorBlink::steady();
+    shared.appearance = ThemeAppearance::Dark;
     shared.tokens.colors = ColorTokens::dark();
     shared.tokens.colors.foreground = ON_SURFACE.into();
     shared.tokens.colors.muted_foreground = ON_SURFACE_MUTED.into();
+    shared.tokens.typography.sans = INTERFACE.into();
     TextViewDefaults::new()
-        .with_style(formatted_text())
-        .with_inherit_text_color(true)
+        .with_style(formatted_text(shared))
         .install(cx);
 }
 
-fn formatted_text() -> TextViewStyle {
-    TextViewStyle::default()
-        .with_dark(true)
+fn formatted_text(theme: &Theme) -> TextViewStyle {
+    TextViewStyle::from_theme(theme)
         .with_foreground(ON_SURFACE_SECONDARY.into())
-        .with_muted_foreground(ON_SURFACE_MUTED.into())
         .with_link(ON_SURFACE.into())
         .with_border(BORDER.into())
         .with_code_background(SURFACE_RAISED.into())
@@ -101,7 +100,6 @@ fn formatted_text() -> TextViewStyle {
                 .typography(MESSAGE)
                 .text_color(ON_SURFACE)
         })
-        .with_inline_code(Default::default())
         .with_inline_code_style(
             StyleRefinement::default()
                 .font_family(CODE_FONT)
@@ -112,7 +110,6 @@ fn formatted_text() -> TextViewStyle {
         .with_code_block(
             StyleRefinement::default()
                 .typography(CODE)
-                .bg(SURFACE_RAISED)
                 .rounded(ROUNDED_SM),
         )
 }

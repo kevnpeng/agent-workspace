@@ -82,6 +82,9 @@ async fn work_that_finishes_later_is_added_to_the_conversation(cx: &mut TestAppC
         "The build is running.",
         "The build failed.",
     ];
+    wait_until_shown(&[&built[..], &["Working"]].concat(), window, cx).await;
+
+    fs::write(folder.path().join("finish-following-up"), "").expect("the folder is writable");
     wait_until_shown(&built, window, cx).await;
 
     send("Say hello", window, cx);

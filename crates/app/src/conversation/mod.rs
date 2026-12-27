@@ -1,5 +1,7 @@
+#[cfg(test)]
+mod a_long_conversation_builds_no_more_rows;
 mod activity;
-mod formatted_text;
+mod formatted_replies;
 mod message_box;
 mod rows;
 
@@ -7,8 +9,9 @@ use crate::{
     button,
     theme::{self, TypographyExt},
 };
+use formatted_replies::FormattedReplies;
 use gpui_kit::{
-    Context, Entity, FollowMode, IntoElement, ListAlignment, ListState, ParentElement, Pixels,
+    App, Context, Entity, FollowMode, IntoElement, ListAlignment, ListState, ParentElement, Pixels,
     Render, SharedString, Styled, Subscription, Task, Window,
     base::input::{InputEvent, TextareaState},
     div, list, px,
@@ -33,6 +36,7 @@ enum Stage {
     Unstarted,
     Started {
         session: Session,
+        replies: FormattedReplies,
         agent: Agent,
         _listening: Task<()>,
     },
@@ -54,11 +58,18 @@ impl Conversation {
             }),
             cx.on_app_quit(|conversation, _| conversation.stop()),
         ];
+        let rows = ListState::new(0, ListAlignment::Top, DRAWN_BEYOND_THE_EDGES);
+        let conversation = cx.weak_entity();
+        rows.set_item_measurement_readiness(move |index, cx| {
+            conversation
+                .upgrade()
+                .is_none_or(|conversation| conversation.read(cx).has_its_full_height(index, cx))
+        });
         Self {
             provider,
             folder,
             message,
-            rows: ListState::new(0, ListAlignment::Top, DRAWN_BEYOND_THE_EDGES),
+            rows,
             stage: Stage::Unstarted,
             _subscriptions: subscriptions,
         }
@@ -92,6 +103,7 @@ impl Conversation {
                 self.rows.reset(rows::count(&session));
                 self.stage = Stage::Started {
                     session,
+                    replies: FormattedReplies::default(),
                     agent,
                     _listening: Self::listen(events, cx),
                 };
@@ -131,13 +143,20 @@ impl Conversation {
         let entries_before = session.entries().len();
         let first_changed = news
             .into_iter()
-            .map(|event| session.apply(event).start)
+            .map(|event| session.apply(event))
             .fold(entries_before, usize::min);
         let new_entries = session.entries().len() - entries_before;
         self.rows
             .splice(entries_before..entries_before, new_entries);
         self.rows
             .remeasure_items(first_changed..rows::count(session));
+    }
+
+    fn has_its_full_height(&self, row: usize, cx: &App) -> bool {
+        match &self.stage {
+            Stage::Unstarted => true,
+            Stage::Started { replies, .. } => replies.is_formatted(row, cx),
+        }
     }
 
     fn start_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -203,11 +222,11 @@ impl Render for Conversation {
         };
         let rows = list(
             self.rows.clone(),
-            cx.processor(|conversation, index, _, _| match &conversation.stage {
+            cx.processor(|conversation, index, _, cx| match &mut conversation.stage {
                 Stage::Unstarted => div().into_any_element(),
-                Stage::Started { session, .. } => {
-                    rows::row(session, conversation.provider.name(), index)
-                }
+                Stage::Started {
+                    session, replies, ..
+                } => rows::row(session, replies, conversation.provider.name(), index, cx),
             }),
         );
         div()

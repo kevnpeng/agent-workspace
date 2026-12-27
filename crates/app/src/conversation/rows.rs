@@ -1,7 +1,7 @@
-use super::{activity, formatted_text::formatted_text, in_column};
+use super::{activity, formatted_replies::FormattedReplies, in_column};
 use crate::theme::{self, TypographyExt};
 use gpui_kit::{
-    AnyElement, Div, ElementId, IntoElement, ParentElement, Pixels, SharedString, Styled,
+    AnyElement, App, Div, ElementId, IntoElement, ParentElement, Pixels, SharedString, Styled,
     base::{SelectableText, TestTextExt},
     div, px,
 };
@@ -17,21 +17,29 @@ pub fn count(session: &Session) -> usize {
     session.entries().len() + 1
 }
 
-pub fn row(session: &Session, agent_name: &str, index: usize) -> AnyElement {
+pub fn row(
+    session: &Session,
+    replies: &mut FormattedReplies,
+    agent_name: &str,
+    index: usize,
+    cx: &mut App,
+) -> AnyElement {
     let Some(entry) = session.entries().get(index) else {
         return end(session.status()).into_any_element();
     };
-    let id = ("answer", index);
     let answer = match entry {
         Entry::Request { number, text } => return request(*number, text).into_any_element(),
-        Entry::Writing(written) => reply(id, written.clone().into()),
-        Entry::Reply(finished) => reply(id, finished.clone().into()),
+        Entry::Writing(written) => reply(replies.show(index, written, cx)),
+        Entry::Reply(finished) => reply(replies.show(index, finished, cx)),
         Entry::Look(look) => activity::look(look),
         Entry::Step(step) => activity::step(step),
         Entry::MemoryChange(change) => activity::memory_change(*change, agent_name),
-        Entry::Failure(reason) => {
-            activity::labelled("Failed").child(div().flex_1().min_w_0().child(text(id, reason)))
-        }
+        Entry::Failure(reason) => activity::labelled("Failed").child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(text(("failure", index), reason)),
+        ),
     };
     let earlier = index
         .checked_sub(1)
@@ -73,10 +81,8 @@ fn request(number: usize, request: &Arc<str>) -> Div {
     }
 }
 
-fn reply(id: (&'static str, usize), text: SharedString) -> Div {
-    div()
-        .typography(theme::BODY)
-        .child(formatted_text(id, text))
+fn reply(text: impl IntoElement) -> Div {
+    div().typography(theme::BODY).child(text)
 }
 
 fn end(status: &Status) -> Div {

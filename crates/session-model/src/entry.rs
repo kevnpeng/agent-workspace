@@ -1,6 +1,6 @@
 use crate::{
     event::MemoryChange,
-    step::{Step, StepResult, Target},
+    step::{Step, StepResult, StepState, Target},
 };
 use std::sync::Arc;
 
@@ -17,46 +17,80 @@ pub enum Entry {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Look {
-    files: Vec<Arc<str>>,
-    patterns: Vec<Arc<str>>,
-    running: usize,
-    failed: usize,
+    tries: Vec<Try>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Try {
+    step: Arc<str>,
+    target: Target,
+    state: StepState,
 }
 
 impl Look {
-    pub(crate) fn start(&mut self, target: Target) {
-        match target {
-            Target::File(file) => {
-                if !self.files.contains(&file) {
-                    self.files.push(file);
-                }
+    pub(crate) fn start(&mut self, step: Arc<str>, target: Target) {
+        self.tries.push(Try {
+            step,
+            target,
+            state: StepState::Running,
+        });
+    }
+
+    pub(crate) fn end(&mut self, step: &Arc<str>, result: StepResult) {
+        let ended = self
+            .tries
+            .iter_mut()
+            .find(|tried| tried.step == *step && tried.state == StepState::Running);
+        if let Some(ended) = ended {
+            ended.state = StepState::Ended(result);
+        }
+    }
+
+    pub fn files(&self) -> Vec<&Arc<str>> {
+        let mut files = Vec::new();
+        for tried in &self.tries {
+            if let Target::File(file) = &tried.target
+                && !files.contains(&file)
+            {
+                files.push(file);
             }
-            Target::Pattern(pattern) => self.patterns.push(pattern),
         }
-        self.running += 1;
+        files
     }
 
-    pub(crate) fn end(&mut self, result: &StepResult) {
-        self.running -= 1;
-        match result {
-            StepResult::Done | StepResult::Changed(_) => {}
-            StepResult::Failed | StepResult::Stopped => self.failed += 1,
-        }
-    }
-
-    pub fn files(&self) -> &[Arc<str>] {
-        &self.files
-    }
-
-    pub fn patterns(&self) -> &[Arc<str>] {
-        &self.patterns
+    pub fn patterns(&self) -> Vec<&Arc<str>> {
+        self.tries
+            .iter()
+            .filter_map(|tried| match &tried.target {
+                Target::Pattern(pattern) => Some(pattern),
+                Target::File(_) => None,
+            })
+            .collect()
     }
 
     pub fn is_running(&self) -> bool {
-        self.running > 0
+        self.tries
+            .iter()
+            .any(|tried| tried.state == StepState::Running)
     }
 
     pub fn failed(&self) -> usize {
-        self.failed
+        let files = self.files().into_iter().cloned().map(Target::File);
+        let patterns = self.patterns().into_iter().cloned().map(Target::Pattern);
+        files
+            .chain(patterns)
+            .filter(|target| self.every_try_failed(target))
+            .count()
+    }
+
+    fn every_try_failed(&self, target: &Target) -> bool {
+        self.tries
+            .iter()
+            .filter(|tried| tried.target == *target)
+            .all(|tried| match tried.state {
+                StepState::Ended(StepResult::Failed | StepResult::Stopped) => true,
+                StepState::Running
+                | StepState::Ended(StepResult::Done | StepResult::Changed(_)) => false,
+            })
     }
 }

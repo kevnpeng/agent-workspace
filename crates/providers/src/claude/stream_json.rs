@@ -9,10 +9,6 @@ use super::{
 use serde::Serialize;
 use session_model::{Event, MemoryChange, StartedBy, StepResult};
 
-pub struct Reader {
-    folder: ProjectFolder,
-}
-
 const NOT_SIGNED_IN: &str =
     "Claude Code isn't signed in. Run `claude` in a terminal to sign in, then reopen Marimba.";
 const STOPPED_BY_A_HOOK: &str = "A hook stopped this turn.";
@@ -50,22 +46,16 @@ pub fn user_message(id: &str, request: &str) -> String {
     line
 }
 
-impl Reader {
-    pub fn new(folder: ProjectFolder) -> Self {
-        Self { folder }
-    }
-
-    pub fn events(&self, line: &str) -> Vec<Event> {
-        match serde_json::from_str(line) {
-            Ok(Message::System(system)) => system.into_event().into_iter().collect(),
-            Ok(Message::Assistant(assistant)) => assistant.into_events(&self.folder),
-            Ok(Message::User(user)) => user.into_events(&self.folder),
-            Ok(Message::StreamEvent(partial)) => partial.into_event().into_iter().collect(),
-            Ok(Message::Result(result)) => vec![result.event()],
-            Ok(Message::ConversationReset) => vec![Event::MemoryChanged(MemoryChange::Cleared)],
-            Ok(Message::Other) => Vec::new(),
-            Err(_) => what_was_lost(line).into_iter().collect(),
-        }
+pub fn events(line: &str, folder: &ProjectFolder) -> Vec<Event> {
+    match serde_json::from_str(line) {
+        Ok(Message::System(system)) => system.into_event().into_iter().collect(),
+        Ok(Message::Assistant(assistant)) => assistant.into_events(folder),
+        Ok(Message::User(user)) => user.into_events(folder),
+        Ok(Message::StreamEvent(partial)) => partial.into_event().into_iter().collect(),
+        Ok(Message::Result(result)) => vec![result.event()],
+        Ok(Message::ConversationReset) => vec![Event::MemoryChanged(MemoryChange::Cleared)],
+        Ok(Message::Other) => Vec::new(),
+        Err(_) => what_was_lost(line).into_iter().collect(),
     }
 }
 

@@ -45,25 +45,13 @@ pub enum ChangeKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Step {
-    Running(Work),
-    Done(Work),
-    Changed(FileChange),
-    Failed(Work),
-    Stopped(Work),
+pub struct Step {
+    pub work: Work,
+    pub state: StepState,
 }
 
-impl Step {
-    pub(crate) fn end(&mut self, result: StepResult) {
-        let Self::Running(work) = self else {
-            return;
-        };
-        let work = work.clone();
-        *self = match result {
-            StepResult::Done => Self::Done(work),
-            StepResult::Changed(change) => Self::Changed(change),
-            StepResult::Failed => Self::Failed(work),
-            StepResult::Stopped => Self::Stopped(work),
-        };
-    }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StepState {
+    Running,
+    Ended(StepResult),
 }

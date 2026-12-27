@@ -1,5 +1,5 @@
-use crate::driver::{Folder, open_folder, send, start, wait_until_shown};
-use gpui_kit::{TestAppContext, VisualTestContext};
+use crate::driver::{self, Folder, open_folder, send, start, wait_until_shown};
+use gpui_kit::{TestAppContext, VisualContext, VisualTestContext};
 use std::time::Duration;
 
 const HOUR: Duration = Duration::from_secs(60 * 60);
@@ -61,12 +61,7 @@ fn deliver_requested_frames(cx: &mut VisualTestContext) {
 }
 
 fn frames_drawn(cx: &mut VisualTestContext) -> u64 {
-    cx.update(|window, _| {
-        window
-            .frame_duration_snapshot()
-            .draw_duration_histogram
-            .len()
-    })
+    driver::frames_drawn(cx.window_handle(), cx)
 }
 
 fn timers_are_waiting(cx: &VisualTestContext) -> bool {

@@ -1,9 +1,9 @@
 use crate::{
     entry::{Entry, Look},
     event::{Event, StartedBy},
-    step::{Action, Step, StepResult},
+    step::{Action, Step, StepResult, StepState},
 };
-use std::{mem, ops::Range, sync::Arc};
+use std::{mem, sync::Arc};
 
 #[derive(Debug)]
 pub struct Session {
@@ -49,17 +49,16 @@ impl Session {
         }
     }
 
-    pub fn apply(&mut self, event: Event) -> Range<usize> {
-        let end = self.entries.len();
+    pub fn apply(&mut self, event: Event) -> usize {
         if let Status::Ended { .. } = self.status {
-            return end..end;
+            return self.entries.len();
         }
-        let first_changed = match event {
+        match event {
             Event::TurnStarted => {
                 if self.status == Status::Ready {
                     self.status = Status::FollowingUp;
                 }
-                end
+                self.entries.len()
             }
             Event::Writing(text) => self.write(text),
             Event::Replied(text) => self.reply(text),
@@ -76,8 +75,7 @@ impl Session {
                 self.status = Status::Ended { reason };
                 self.stop_running_steps().min(settled)
             }
-        };
-        first_changed..self.entries.len()
+        }
     }
 
     pub fn status(&self) -> &Status {
@@ -122,15 +120,18 @@ impl Session {
         let entry = match action {
             Action::Look(target) => {
                 if let Some(Entry::Look(look)) = self.entries.last_mut() {
-                    look.start(target);
+                    look.start(id.clone(), target);
                     self.entries.len() - 1
                 } else {
                     let mut look = Look::default();
-                    look.start(target);
+                    look.start(id.clone(), target);
                     self.push(Entry::Look(look))
                 }
             }
-            Action::Work(work) => self.push(Entry::Step(Step::Running(work))),
+            Action::Work(work) => self.push(Entry::Step(Step {
+                work,
+                state: StepState::Running,
+            })),
         };
         self.running_steps.push(RunningStep { id, entry });
         entry.min(settled)
@@ -140,7 +141,7 @@ impl Session {
         match self.running_steps.iter().position(|step| step.id == *id) {
             Some(position) => {
                 let step = self.running_steps.remove(position);
-                self.end_entry(step.entry, result);
+                self.end_entry(&step, result);
                 step.entry
             }
             None => self.entries.len(),
@@ -163,15 +164,15 @@ impl Session {
         let running = mem::take(&mut self.running_steps);
         let first = running.iter().map(|step| step.entry).min();
         for step in running {
-            self.end_entry(step.entry, StepResult::Stopped);
+            self.end_entry(&step, StepResult::Stopped);
         }
         first.unwrap_or(self.entries.len())
     }
 
-    fn end_entry(&mut self, index: usize, result: StepResult) {
-        match &mut self.entries[index] {
-            Entry::Look(look) => look.end(&result),
-            Entry::Step(step) => step.end(result),
+    fn end_entry(&mut self, ended: &RunningStep, result: StepResult) {
+        match &mut self.entries[ended.entry] {
+            Entry::Look(look) => look.end(&ended.id, result),
+            Entry::Step(step) => step.state = StepState::Ended(result),
             Entry::Request { .. }
             | Entry::Writing(_)
             | Entry::Reply(_)

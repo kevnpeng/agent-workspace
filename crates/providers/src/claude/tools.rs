@@ -9,33 +9,6 @@ use std::{
 pub struct ProjectFolder(PathBuf);
 
 #[derive(Deserialize)]
-struct Named {
-    #[serde(alias = "notebook_path")]
-    file_path: String,
-}
-
-#[derive(Deserialize)]
-struct Searched {
-    #[serde(alias = "query")]
-    pattern: String,
-}
-
-#[derive(Deserialize)]
-struct Ran {
-    command: String,
-}
-
-#[derive(Deserialize)]
-struct Delegated {
-    description: String,
-}
-
-#[derive(Deserialize)]
-struct Fetched {
-    url: String,
-}
-
-#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Launched {
     #[serde(default)]
@@ -71,28 +44,19 @@ impl ProjectFolder {
 }
 
 pub fn action(tool: &str, input: &Value, folder: &ProjectFolder) -> Action {
+    let text = |name| input.get(name).and_then(Value::as_str);
     let known = match tool {
-        "Read" => field(input, |read: Named| {
-            Action::Look(Target::File(folder.short_name(&read.file_path)))
-        }),
-        "Glob" | "Grep" | "WebSearch" => field(input, |search: Searched| {
-            Action::Look(Target::Pattern(search.pattern.into()))
-        }),
-        "Edit" | "NotebookEdit" => field(input, |edit: Named| {
-            Action::Work(Work::Edit(folder.short_name(&edit.file_path)))
-        }),
-        "Write" => field(input, |write: Named| {
-            Action::Work(Work::Write(folder.short_name(&write.file_path)))
-        }),
-        "Bash" => field(input, |run: Ran| {
-            Action::Work(Work::Run(run.command.into()))
-        }),
-        "Agent" | "Task" => field(input, |agent: Delegated| {
-            Action::Work(Work::Delegate(agent.description.into()))
-        }),
-        "WebFetch" => field(input, |fetch: Fetched| {
-            Action::Work(Work::Fetch(fetch.url.into()))
-        }),
+        "Read" => text("file_path").map(|file| Action::Look(Target::File(folder.short_name(file)))),
+        "Glob" | "Grep" => text("pattern").map(|text| Action::Look(Target::Pattern(text.into()))),
+        "WebSearch" => text("query").map(|text| Action::Look(Target::Pattern(text.into()))),
+        "Edit" => text("file_path").map(|file| Action::Work(Work::Edit(folder.short_name(file)))),
+        "NotebookEdit" => {
+            text("notebook_path").map(|file| Action::Work(Work::Edit(folder.short_name(file))))
+        }
+        "Write" => text("file_path").map(|file| Action::Work(Work::Write(folder.short_name(file)))),
+        "Bash" => text("command").map(|command| Action::Work(Work::Run(command.into()))),
+        "Agent" => text("description").map(|task| Action::Work(Work::Delegate(task.into()))),
+        "WebFetch" => text("url").map(|address| Action::Work(Work::Fetch(address.into()))),
         _ => None,
     };
     known.unwrap_or_else(|| Action::Work(Work::UseTool(tool.into())))
