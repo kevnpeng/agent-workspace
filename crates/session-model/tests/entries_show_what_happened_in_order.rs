@@ -126,6 +126,8 @@ fn a_step_can_end_after_its_turn() {
     let mut session = Session::start("one".into());
     let task = Work::Delegate("Find callers".into());
     session.apply(started("agent", Action::Work(task.clone())));
+    let moved = Event::StepMovedToBackground { id: "agent".into() };
+    assert_eq!(session.apply(moved), 1);
     session.apply(Event::Replied("I'll report back.".into()));
     session.apply(Event::TurnEnded {
         started_by: StartedBy::User,
@@ -138,6 +140,35 @@ fn a_step_can_end_after_its_turn() {
         session.entries()[1],
         step(&task, StepState::Ended(StepResult::Done))
     );
+}
+
+#[test]
+fn a_step_whose_end_was_missed_has_an_unknown_result() {
+    let command = Work::Run("npm test".into());
+    for outcome in [
+        Outcome::Finished,
+        Outcome::Stopped,
+        Outcome::Failed("The connection dropped.".into()),
+    ] {
+        let mut session = Session::start("one".into());
+        session.apply(started("a", Action::Work(command.clone())));
+        session.apply(started("b", read("deliver.ts")));
+        session.apply(Event::Replied("All tests pass.".into()));
+        let changed = session.apply(Event::TurnEnded {
+            started_by: StartedBy::User,
+            outcome,
+        });
+
+        assert_eq!(changed, 1);
+        let [_, missed, Entry::Look(look), ..] = session.entries() else {
+            panic!("{:?}", session.entries());
+        };
+        assert_eq!(
+            *missed,
+            step(&command, StepState::Ended(StepResult::Unknown))
+        );
+        assert_eq!(look.state(), unfinished(1, Problem::Unknown));
+    }
 }
 
 #[test]

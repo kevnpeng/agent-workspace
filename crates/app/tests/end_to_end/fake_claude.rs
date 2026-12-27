@@ -122,6 +122,16 @@ fn answer(id: &str, request: &str) {
             wait_to_be_told("finish-following-up");
             println!("{FOLLOWED_UP}");
         }
+        ["Send", "nothing", "readable"] => {
+            println!("{}", tool("a", "Read", r#"{"file_path":"deliver.ts"}"#));
+            println!("{}", tool("b", "Bash", r#"{"command":"npm test"}"#));
+            ask_to_run("c", "deploy");
+            wait_to_be_told("finish-the-turn");
+            println!(r#"{{"type":"user","message":7}}"#);
+            println!(r#"{{"type":"control_cancel_request","request_id":7}}"#);
+            reply("All 40 tests pass.");
+            finish(id);
+        }
         ["Ask", "to", "run", ..] => {
             let (_, command) = request.split_once("run ").expect("a command follows");
             ask_to_run("a", command);

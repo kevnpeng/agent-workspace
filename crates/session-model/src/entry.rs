@@ -34,6 +34,7 @@ pub enum Problem {
     Failed,
     Denied,
     Stopped,
+    Unknown,
     Mixed,
 }
 
@@ -116,6 +117,7 @@ impl Look {
                 StepState::Ended(StepResult::Failed) => Problem::Failed,
                 StepState::Ended(StepResult::Denied) => Problem::Denied,
                 StepState::Ended(StepResult::Stopped) => Problem::Stopped,
+                StepState::Ended(StepResult::Unknown) => Problem::Unknown,
                 StepState::Running
                 | StepState::Waiting
                 | StepState::Ended(StepResult::Done | StepResult::Changed(_)) => return None,

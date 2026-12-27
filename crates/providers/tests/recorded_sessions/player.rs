@@ -1,7 +1,12 @@
 use crate::scripted_api::Conversation;
 use providers::{Agent, Provider};
 use session_model::{Answer, Event};
-use std::{fs, path::Path, time::Duration};
+use std::{
+    fs, io,
+    path::Path,
+    thread,
+    time::{Duration, Instant},
+};
 use tokio::{runtime::Builder, time::timeout};
 
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -23,12 +28,22 @@ pub enum Cue {
 pub enum Response {
     Answer(Answer),
     StopTurn,
+    StopTurnOnceCreated(&'static str),
     CreateFile(&'static str),
 }
 
 impl Session {
     pub fn is_finished(&self, seen: &[Event]) -> bool {
         turns_ended(seen) >= turns_ended(&self.expected)
+    }
+
+    pub fn create_what_it_waits_for(&self, project: &Path) -> io::Result<()> {
+        for (_, response) in &self.responses {
+            if let Response::StopTurnOnceCreated(name) = response {
+                fs::write(project.join(name), "")?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -70,10 +85,26 @@ fn respond(session: &Session, event: &Event, agent: &Agent, project: &Path) {
                 line.answer(approval.clone(), *answer);
             }
             Response::StopTurn => agent.stop_turn(),
+            Response::StopTurnOnceCreated(name) => {
+                wait_for(&project.join(name), session.name);
+                agent.stop_turn();
+            }
             Response::CreateFile(name) => {
                 fs::write(project.join(name), "").expect("the project is writable");
             }
         }
+    }
+}
+
+fn wait_for(file: &Path, session: &str) {
+    let deadline = Instant::now() + PATIENCE;
+    while !file.exists() {
+        assert!(
+            Instant::now() < deadline,
+            "{session}: {} wasn't created",
+            file.display()
+        );
+        thread::sleep(Duration::from_millis(5));
     }
 }
 

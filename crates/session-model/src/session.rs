@@ -27,6 +27,13 @@ pub enum Status {
 struct OpenStep {
     id: Arc<str>,
     entry: usize,
+    ends: Ends,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ends {
+    WithinTheTurn,
+    InTheBackground,
 }
 
 impl Session {
@@ -68,9 +75,10 @@ impl Session {
             Event::Failed(reason) => self.settle_and_push(Entry::Failure(reason)),
             Event::StepStarted { id, action } => self.start_step(id, action),
             Event::StepEnded { id, result } => {
-                self.approvals.retain(|approval| approval.step != id);
+                self.drop_approvals_for(&id);
                 self.end_step(&id, result)
             }
+            Event::StepMovedToBackground { id } => self.move_to_background(&id),
             Event::ApprovalRequested(approval) => {
                 let first_changed = self.change_step(&approval.step, StepState::Waiting);
                 self.approvals.push(approval);
@@ -89,7 +97,8 @@ impl Session {
                 let settled = self.settle();
                 self.status = Status::Ended { reason };
                 self.approvals.clear();
-                self.stop_open_steps().min(settled)
+                self.end_open_steps(|_| true, &StepResult::Stopped)
+                    .min(settled)
             }
         }
     }
@@ -174,7 +183,11 @@ impl Session {
                 state: StepState::Running,
             })),
         };
-        self.open_steps.push(OpenStep { id, entry });
+        self.open_steps.push(OpenStep {
+            id,
+            entry,
+            ends: Ends::WithinTheTurn,
+        });
         entry.min(settled)
     }
 
@@ -182,6 +195,18 @@ impl Session {
         let entry = self.change_step(id, StepState::Ended(result));
         self.open_steps.retain(|step| step.id != *id);
         entry
+    }
+
+    fn move_to_background(&mut self, id: &Arc<str>) -> usize {
+        if let Some(step) = self.open_steps.iter_mut().find(|step| step.id == *id) {
+            step.ends = Ends::InTheBackground;
+        }
+        self.drop_approvals_for(id);
+        self.change_step(id, StepState::Running)
+    }
+
+    fn drop_approvals_for(&mut self, step: &Arc<str>) {
+        self.approvals.retain(|approval| approval.step != *step);
     }
 
     fn change_step(&mut self, id: &Arc<str>, state: StepState) -> usize {
@@ -196,6 +221,10 @@ impl Session {
     }
 
     fn end_turn(&mut self, started_by: StartedBy, outcome: Outcome) -> usize {
+        let first_ended = self.end_open_steps(
+            |step| step.ends == Ends::WithinTheTurn,
+            &StepResult::Unknown,
+        );
         let first_changed = match outcome {
             Outcome::Finished => self.settle(),
             Outcome::Stopped => self.settle_and_push(Entry::Stopped),
@@ -205,7 +234,7 @@ impl Session {
         if !still_unanswered {
             self.status = Status::Ready;
         }
-        first_changed
+        first_changed.min(first_ended)
     }
 
     fn take_approval(&mut self, id: &str) -> Option<Approval> {
@@ -216,13 +245,25 @@ impl Session {
         Some(self.approvals.remove(position))
     }
 
-    fn stop_open_steps(&mut self) -> usize {
-        let open = mem::take(&mut self.open_steps);
-        let first = open.iter().map(|step| step.entry).min();
-        for step in open {
-            self.change_entry(step.entry, &step.id, StepState::Ended(StepResult::Stopped));
-        }
-        first.unwrap_or(self.entries.len())
+    fn end_open_steps(
+        &mut self,
+        should_end: impl Fn(&OpenStep) -> bool,
+        result: &StepResult,
+    ) -> usize {
+        let ending: Vec<_> = self
+            .open_steps
+            .iter()
+            .filter(|step| should_end(step))
+            .map(|step| step.id.clone())
+            .collect();
+        ending
+            .iter()
+            .map(|step| {
+                self.drop_approvals_for(step);
+                self.end_step(step, result.clone())
+            })
+            .min()
+            .unwrap_or(self.entries.len())
     }
 
     fn change_entry(&mut self, entry: usize, step: &Arc<str>, state: StepState) {

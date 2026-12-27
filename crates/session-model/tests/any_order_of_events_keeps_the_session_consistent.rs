@@ -39,6 +39,9 @@ events_of_every_kind! {
         started(OTHER_STEP, read())
     ],
     Event::StepEnded { .. } => [ended(STEP), ended(OTHER_STEP)],
+    Event::StepMovedToBackground { .. } => [
+        Event::StepMovedToBackground { id: STEP.into() }
+    ],
     Event::ApprovalRequested(_) => [requested(APPROVAL), requested(OTHER_APPROVAL)],
     Event::ApprovalWithdrawn { .. } => [Event::ApprovalWithdrawn { id: APPROVAL.into() }],
     Event::MemoryChanged(_) => [Event::MemoryChanged(MemoryChange::Compacted)],
@@ -94,6 +97,8 @@ fn problem_after(sequence: &[&Move]) -> Option<&'static str> {
     let approvals = session.approvals();
     let first_changed = first_difference(&before, entries);
     let has_ended = matches!(session.status(), Status::Ended { .. });
+    let ends_every_step =
+        ends_a_turn(last) && !earlier.iter().any(|earlier| moves_to_background(earlier));
     let (latest, settled) = entries.split_last()?;
     [
         (
@@ -120,6 +125,7 @@ fn problem_after(sequence: &[&Move]) -> Option<&'static str> {
             approvals_before.iter().any(|approval| {
                 !answers(last, approval)
                     && !outdates(last, approval)
+                    && !(ends_a_turn(last) && was_part_of_the_turn(earlier, &approval.step))
                     && !approvals.contains(approval)
             }),
             "an approval disappeared before it was answered",
@@ -127,6 +133,14 @@ fn problem_after(sequence: &[&Move]) -> Option<&'static str> {
         (
             approvals.iter().any(|approval| outdates(last, approval)),
             "the end of a step or session left its approval waiting",
+        ),
+        (
+            ends_every_step && entries.iter().any(is_unfinished),
+            "a step outlived its turn without moving to the background",
+        ),
+        (
+            ends_every_step && before.iter().any(is_waiting) && !approvals.is_empty(),
+            "the end of a turn left an approval waiting",
         ),
         (
             reported.is_some_and(|reported| first_changed.is_some_and(|first| first < reported)),
@@ -202,10 +216,24 @@ fn is_waiting(entry: &Entry) -> bool {
 }
 
 fn starts_or_ends_a_turn(last: &Move) -> bool {
-    matches!(
-        last,
-        Move::Apply(Event::TurnStarted | Event::TurnEnded { .. })
-    )
+    matches!(last, Move::Apply(Event::TurnStarted)) || ends_a_turn(last)
+}
+
+fn ends_a_turn(last: &Move) -> bool {
+    matches!(last, Move::Apply(Event::TurnEnded { .. }))
+}
+
+fn moves_to_background(last: &Move) -> bool {
+    matches!(last, Move::Apply(Event::StepMovedToBackground { .. }))
+}
+
+fn was_part_of_the_turn(earlier: &[&Move], step: &str) -> bool {
+    let latest = earlier.iter().rev().find_map(|earlier| match earlier {
+        Move::Apply(Event::StepStarted { id, .. }) if **id == *step => Some(true),
+        Move::Apply(Event::StepMovedToBackground { id }) if **id == *step => Some(false),
+        Move::Send | Move::AnswerApproval(_) | Move::Apply(_) => None,
+    });
+    latest == Some(true)
 }
 
 fn answers(last: &Move, approval: &Approval) -> bool {
@@ -218,7 +246,9 @@ fn answers(last: &Move, approval: &Approval) -> bool {
 
 fn outdates(last: &Move, approval: &Approval) -> bool {
     match last {
-        Move::Apply(Event::StepEnded { id, .. }) => approval.step == *id,
+        Move::Apply(Event::StepEnded { id, .. } | Event::StepMovedToBackground { id }) => {
+            approval.step == *id
+        }
         Move::Apply(Event::SessionEnded { .. }) => true,
         Move::Send | Move::AnswerApproval(_) | Move::Apply(_) => false,
     }

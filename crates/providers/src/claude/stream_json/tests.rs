@@ -109,7 +109,11 @@ fn a_step_ends_with_its_result_or_when_the_background_task_does() {
         ),
         (
             r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a"}]},"tool_use_result":{"isAsync":true}}"#,
-            vec![],
+            vec![Event::StepMovedToBackground { id: "a".into() }],
+        ),
+        (
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":"no"}]}}"#,
+            ended(StepResult::Unknown),
         ),
         (
             r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a"}]},"parent_tool_use_id":"toolu_1"}"#,
@@ -130,6 +134,14 @@ fn a_step_ends_with_its_result_or_when_the_background_task_does() {
         (
             r#"{"type":"system","subtype":"task_notification","tool_use_id":"a","status":"stopped"}"#,
             ended(StepResult::Stopped),
+        ),
+        (
+            r#"{"type":"system","subtype":"task_notification","tool_use_id":"a","status":"lost"}"#,
+            ended(StepResult::Unknown),
+        ),
+        (
+            r#"{"type":"system","subtype":"task_notification","tool_use_id":"a","status":7}"#,
+            ended(StepResult::Unknown),
         ),
         (
             r#"{"type":"system","subtype":"task_notification","status":"completed"}"#,

@@ -47,6 +47,8 @@ pub fn look(look: &Look) -> Div {
                 Problem::Failed => "failed",
                 Problem::Denied => "denied",
                 Problem::Stopped => "stopped",
+                Problem::Unknown if targets == 1 => "result unknown",
+                Problem::Unknown => "unknown",
                 Problem::Mixed => "unfinished",
             };
             Remark::Word(if targets == 1 {
@@ -74,6 +76,7 @@ pub fn step(Step { work, state }: &Step) -> Div {
         StepState::Ended(StepResult::Denied) => (asked, Remark::Word("denied".into())),
         StepState::Ended(StepResult::Failed) => (tried, Remark::Word("failed".into())),
         StepState::Ended(StepResult::Stopped) => (asked, Remark::Word("stopped".into())),
+        StepState::Ended(StepResult::Unknown) => (asked, Remark::Word("result unknown".into())),
     };
     line(verb, subject(work), remark)
 }

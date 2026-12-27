@@ -109,6 +109,7 @@ pub fn replay(session: &Session) -> io::Result<Vec<Event>> {
         workspace.path().join("output"),
         recording.replace(PROJECT, &project.display().to_string()),
     )?;
+    session.create_what_it_waits_for(&project)?;
     Ok(player::play(session, &REPLAYER, &project))
 }
 

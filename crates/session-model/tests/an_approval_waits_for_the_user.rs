@@ -78,6 +78,27 @@ fn an_approval_from_background_work_outlives_the_turn() {
 }
 
 #[test]
+fn an_approval_goes_once_its_step_has_moved_on() {
+    let moved = Event::StepMovedToBackground { id: "step".into() };
+    for (event, state) in [
+        (
+            ended(StepResult::Failed),
+            StepState::Ended(StepResult::Failed),
+        ),
+        (moved, StepState::Running),
+        (
+            finished(Outcome::Finished),
+            StepState::Ended(StepResult::Unknown),
+        ),
+    ] {
+        let mut session = asking();
+        session.apply(event);
+        assert_eq!(session.approvals(), []);
+        assert_eq!(last(&session), &step(state));
+    }
+}
+
+#[test]
 fn nothing_waits_once_the_session_has_ended() {
     let mut session = asking();
     session.apply(Event::SessionEnded {
