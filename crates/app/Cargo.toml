@@ -15,6 +15,9 @@ name = "fake-claude"
 path = "tests/end_to_end/fake_claude.rs"
 test = false
 
+[features]
+driver = ["gpui-kit/driver"]
+
 [dependencies]
 providers = { path = "../providers" }
 session-model = { path = "../session-model" }

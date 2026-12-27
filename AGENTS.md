@@ -69,19 +69,25 @@ Start the description with one or two sentences on what the pull request does. T
 
 Describe the result, not how you got there.
 
-Take screenshots with `cargo xtask drive`. It runs the real app in a hidden window, with a made-up project and the fake CLI, and reads one GPUI Kit driver command per line:
+Take screenshots with `cargo xtask drive`. It runs the real app without showing its window, with a made-up project and the fake CLI, and follows one command per line:
 
 ```bash
 cargo xtask drive <<'END'
 click label:"Message Claude"
 type "Use tools"
 key enter
-wait 1500
-screenshot target/after.png
+touch finish-tools
+until label:Send
+screenshot ./target/after.png
 END
 ```
 
-To attach a screenshot, put `![What it shows](./after.png)` in its section and pass `--attach ./after.png` to `gh`.
+- `until` waits for a button or field to appear. Use it instead of `wait`, which can take the picture too early.
+- `touch` creates a file in the project. The fake CLI holds some turns open until one exists.
+- `find role:button` lists the buttons on screen. The other commands are in `src/driver/command.rs` in the `gpui-kit` crate.
+- The messages the fake CLI understands are in `crates/app/tests/end_to_end/fake_claude.rs`.
+
+To attach a screenshot, put `![What it shows](./target/after.png)` in its section and pass `--attach ./target/after.png` to `gh`.
 
 ## Threads and memory
 

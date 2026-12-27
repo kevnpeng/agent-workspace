@@ -15,6 +15,7 @@ pub fn window_options() -> WindowOptions {
             traffic_light_position: Some(point(theme::SPACING_MD, theme::SPACING_MD)),
         }),
         app_owns_titlebar_drag: true,
+        show: !cfg!(feature = "driver"),
         ..WindowOptions::default()
     }
 }
