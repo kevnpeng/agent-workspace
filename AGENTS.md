@@ -29,7 +29,7 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 | `session-model` | Session states, commands and events, with no file, network or process code | None |
 | `platform` | Code for one operating system | None |
 
-`xtask` holds the checks. It isn't part of the app, so no crate depends on it.
+`xtask` holds the checks, and the command that drives the app. It isn't part of the app, so no crate depends on it.
 
 ## Rules checked by tools
 
@@ -67,7 +67,21 @@ Start the description with one or two sentences on what the pull request does. T
 - `## Limits`: what doesn't work yet, risks, and any steps needed to merge. Leave it out if there are none.
 - `## Testing`: what you checked, and what you didn't.
 
-Describe the result, not how you got there. To attach a screenshot, put `![What it shows](./after.png)` in its section and pass `--attach ./after.png` to `gh`.
+Describe the result, not how you got there.
+
+Take screenshots with `cargo xtask drive`. It runs the real app in a hidden window, with a made-up project and the fake CLI, and reads one GPUI Kit driver command per line:
+
+```bash
+cargo xtask drive <<'END'
+click label:"Message Claude"
+type "Use tools"
+key enter
+wait 1500
+screenshot target/after.png
+END
+```
+
+To attach a screenshot, put `![What it shows](./after.png)` in its section and pass `--attach ./after.png` to `gh`.
 
 ## Threads and memory
 
