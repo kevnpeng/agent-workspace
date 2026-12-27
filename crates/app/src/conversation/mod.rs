@@ -130,33 +130,29 @@ impl Conversation {
     pub fn is_in_a_turn(&self) -> bool {
         match &self.stage {
             Stage::Unstarted => false,
-            Stage::Started { session, .. } => match session.status() {
-                Status::Answering | Status::FollowingUp => true,
-                Status::Ready | Status::Ended { .. } => false,
-            },
+            Stage::Started { session, .. } => session.is_in_a_turn(),
         }
     }
 
     pub fn stop_turn(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_in_a_turn()
-            && let Stage::Started { agent, .. } = &self.stage
-            && let Some(line) = agent.free_line()
+        if let Stage::Started { session, agent, .. } = &self.stage
+            && session.is_in_a_turn()
         {
-            line.stop_turn();
+            agent.stop_turn();
         }
         self.focus_message(window, cx);
     }
 
     fn answer(
         &mut self,
-        approval: Arc<str>,
+        approval: &str,
         answer: Answer,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if let Stage::Started { session, agent, .. } = &mut self.stage
             && let Some(line) = agent.free_line()
-            && session.answer(&approval, &answer)
+            && let Some(approval) = session.answer(approval, answer)
         {
             line.answer(approval, answer);
             cx.notify();
@@ -224,22 +220,21 @@ impl Conversation {
         }
     }
 
-    fn render_message_box(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_message_box(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let button = if self.is_in_a_turn() {
-            let stop = cx.listener(|conversation, (), window, cx| {
+            let stop = cx.listener(|conversation, _, window, cx| {
                 conversation.stop_turn(window, cx);
             });
-            message_box::stop_button()
-                .on_click(button::first_click(move |window, cx| stop(&(), window, cx)))
+            message_box::stop_button().on_click(button::first_click(stop))
         } else {
             let has_text = !self.message.read(cx).value().trim().is_empty();
             let send = cx.listener(|conversation, _, window, cx| conversation.send(window, cx));
             message_box::send_button(has_text).on_click(send)
         };
-        message_box::message_box(&self.message, self.render_approval(cx), button)
+        message_box::message_box(&self.message, self.render_approval(window, cx), button)
     }
 
-    fn render_approval(&self, cx: &mut Context<Self>) -> Option<Div> {
+    fn render_approval(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let Stage::Started { session, .. } = &self.stage else {
             return None;
         };
@@ -251,20 +246,22 @@ impl Conversation {
             others.len(),
             move |answer, window, cx| {
                 conversation.update(cx, |conversation, cx| {
-                    conversation.answer(id.clone(), answer, window, cx);
+                    conversation.answer(&id, answer, window, cx);
                 });
             },
+            window,
+            cx,
         ))
     }
 }
 
 impl Render for Conversation {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let footer = match &self.stage {
-            Stage::Unstarted => self.render_message_box(cx).into_any_element(),
+            Stage::Unstarted => self.render_message_box(window, cx).into_any_element(),
             Stage::Started { session, .. } => match session.status() {
                 Status::Ready | Status::Answering | Status::FollowingUp => {
-                    self.render_message_box(cx).into_any_element()
+                    self.render_message_box(window, cx).into_any_element()
                 }
                 Status::Ended { reason } => {
                     let start_again = cx.listener(|conversation, _, window, cx| {

@@ -14,17 +14,6 @@ fn folder() -> ProjectFolder {
 }
 
 #[test]
-fn a_request_is_one_line_and_waits_for_its_own_turn() {
-    assert_eq!(
-        user_message("an-id", "say \"hi\"\nthen stop"),
-        concat!(
-            r#"{"type":"user","message":{"role":"user","content":"say \"hi\"\nthen stop"},"priority":"later","uuid":"an-id"}"#,
-            "\n"
-        )
-    );
-}
-
-#[test]
 fn replies_come_from_the_text_the_main_agent_wrote() {
     for (line, expected) in [
         (
@@ -98,11 +87,11 @@ fn a_step_ends_with_its_result_or_when_the_background_task_does() {
             ended(StepResult::Failed),
         ),
         (
-            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":true}]},"tool_result_meta":[{"id":"b","call_ended":"stopped_during_run"},{"id":"a","non_execution_kind":"permission-rule","permission_decision":{"decision":"reject","source":"user_reject"}}]}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":true}]},"tool_result_meta":[{"id":"b","non_execution_kind":"user-rejected"},{"id":"a","non_execution_kind":"permission-rule","permission_decision":{"decision":"reject","source":"user_reject"}}]}"#,
             ended(StepResult::Denied),
         ),
         (
-            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":true}]},"tool_result_meta":[{"id":"a","non_execution_kind":"user-rejected","call_ended":"stopped_during_run"}]}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":true}]},"tool_result_meta":[{"id":"a","non_execution_kind":"user-rejected"}]}"#,
             ended(StepResult::Stopped),
         ),
         (

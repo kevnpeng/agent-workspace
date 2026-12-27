@@ -1,13 +1,12 @@
 use super::{
     approvals,
     messages::{
-        Assistant, BackgroundEnd, BackgroundStatus, Block, CallEnd, Decision, Delta, EndOfTurn,
-        Message, Origin, Partial, PartialEvent, Question, Request, ResultBlock, ResultContent,
+        Assistant, BackgroundEnd, BackgroundStatus, Block, Decision, Delta, EndOfTurn, Message,
+        NotRun, Origin, Partial, PartialEvent, Question, Request, ResultBlock, ResultContent,
         ResultMeta, System, TurnResult, Unreadable, UnreadableType, User,
     },
     tools::{self, ProjectFolder},
 };
-use serde::Serialize;
 use session_model::{Event, MemoryChange, Outcome, StartedBy, StepResult};
 
 const NOT_SIGNED_IN: &str =
@@ -24,35 +23,6 @@ const REPEATED_REQUEST: &str = "\n\nOriginal prompt:";
 pub struct Received {
     pub events: Vec<Event>,
     pub refused: Option<String>,
-}
-
-#[derive(Serialize)]
-struct UserMessage<'a> {
-    r#type: &'static str,
-    message: UserContent<'a>,
-    priority: &'static str,
-    uuid: &'a str,
-}
-
-#[derive(Serialize)]
-struct UserContent<'a> {
-    role: &'static str,
-    content: &'a str,
-}
-
-pub fn user_message(id: &str, request: &str) -> String {
-    let message = UserMessage {
-        r#type: "user",
-        message: UserContent {
-            role: "user",
-            content: request,
-        },
-        priority: "later",
-        uuid: id,
-    };
-    let mut line = serde_json::to_string(&message).expect("text is valid JSON");
-    line.push('\n');
-    line
 }
 
 pub fn receive(line: &str, folder: &ProjectFolder) -> Received {
@@ -205,10 +175,10 @@ impl User {
 
 impl ResultMeta {
     fn why_it_failed(&self) -> StepResult {
-        match (&self.permission_decision, &self.call_ended) {
+        match (&self.permission_decision, &self.non_execution_kind) {
             (Some(Decision::Reject), _) => StepResult::Denied,
-            (_, Some(CallEnd::StoppedBeforeRun | CallEnd::StoppedDuringRun)) => StepResult::Stopped,
-            (Some(Decision::Other) | None, Some(CallEnd::Other) | None) => StepResult::Failed,
+            (_, Some(NotRun::UserRejected)) => StepResult::Stopped,
+            (Some(Decision::Other) | None, Some(NotRun::Other) | None) => StepResult::Failed,
         }
     }
 }

@@ -17,7 +17,7 @@ const ASKING: [&str; 11] = [
     "Deny",
     "Allow for this session",
     "Allow once",
-    "For this session: run deploy *",
+    "For this session: run deploy *, treat /elsewhere as part of the project",
 ];
 
 #[gpui_kit::test]
@@ -47,6 +47,7 @@ async fn a_command_waits_for_the_answer_it_is_given(cx: &mut TestAppContext) {
         let is_for_the_session = text.contains(r#""destination":"session""#);
         assert_eq!(text.contains(r#""behavior":"deny""#), answer == "Deny");
         assert_eq!(is_for_the_session, answer == "Allow for this session");
+        assert_eq!(text.contains("/elsewhere"), is_for_the_session);
         assert!(!text.contains("acceptEdits"), "{text}");
         assert!(!text.contains("localSettings"), "{text}");
     }
@@ -84,7 +85,10 @@ async fn a_double_click_answers_only_what_was_on_screen(cx: &mut TestAppContext)
         &still_waiting,
         &["first", "?"],
         &ANSWERS,
-        &["For this session: run first *", "2 more waiting"],
+        &[
+            "For this session: run first *, treat /elsewhere as part of the project",
+            "2 more waiting",
+        ],
     ];
     wait_until_shown(&first.concat(), window, cx).await;
 
@@ -95,7 +99,10 @@ async fn a_double_click_answers_only_what_was_on_screen(cx: &mut TestAppContext)
         &still_waiting,
         &["second", "?"],
         &ANSWERS,
-        &["For this session: run second *", "1 more waiting"],
+        &[
+            "For this session: run second *, treat /elsewhere as part of the project",
+            "1 more waiting",
+        ],
     ];
     wait_until_shown(&second.concat(), window, cx).await;
     assert!(!folder.path().join("answer-b").exists());
@@ -130,4 +137,80 @@ async fn reading_a_file_waits_for_an_answer_too(cx: &mut TestAppContext) {
         &["Read", "/elsewhere/a.md", "denied"],
     ];
     wait_until_shown(&denied.concat(), window, cx).await;
+}
+
+#[gpui_kit::test]
+async fn a_question_says_why_it_is_asked(cx: &mut TestAppContext) {
+    let folder = Folder::new("searching");
+    let window = start(cx);
+    open_folder(window, &folder, cx);
+    send("Ask to search for retries", window, cx);
+    let asking = [
+        &["Ask to search for retries"][..],
+        &["Search", "retries", "waiting"],
+        &["Search for\u{a0}", "retries", "?"],
+        &["Deny", "Allow once", "Searches are logged"],
+    ];
+    wait_until_shown(&asking.concat(), window, cx).await;
+
+    click_text("Deny", window, cx);
+    let denied = [
+        &["Ask to search for retries"][..],
+        &["Search", "retries", "denied"],
+    ];
+    wait_until_shown(&denied.concat(), window, cx).await;
+}
+
+#[gpui_kit::test]
+async fn a_subagent_waits_for_an_answer_too(cx: &mut TestAppContext) {
+    let folder = Folder::new("subagent");
+    let window = start(cx);
+    open_folder(window, &folder, cx);
+    send("Ask from a subagent", window, cx);
+    let asking = [
+        &["Ask from a subagent", "Run\u{a0}", "ls", "?"][..],
+        &["Deny", "Allow once", "Asked by a subagent"],
+    ];
+    wait_until_shown(&asking.concat(), window, cx).await;
+
+    click_text("Allow once", window, cx);
+    wait_until_shown(&["Ask from a subagent"], window, cx).await;
+    assert!(folder.path().join("answer-a").exists());
+}
+
+#[gpui_kit::test]
+async fn a_long_command_is_shown_in_full_before_it_runs(cx: &mut TestAppContext) {
+    let folder = Folder::new("long-command");
+    let window = start(cx);
+    open_folder(window, &folder, cx);
+    send("Ask about 1000 folders", window, cx);
+    let command = format!("deploy{}", " folder".repeat(1_000));
+    let scope =
+        format!("For this session: run {command} *, treat /elsewhere as part of the project");
+    let asking = [
+        &["Ask about 1000 folders", "Run", &command, "waiting"][..],
+        &["Run this?"],
+        &ANSWERS,
+        &[&command, &scope],
+    ];
+    wait_until_shown(&asking.concat(), window, cx).await;
+}
+
+#[gpui_kit::test]
+async fn a_command_too_long_to_show_says_how_much_is_missing(cx: &mut TestAppContext) {
+    let folder = Folder::new("too-long");
+    let window = start(cx);
+    open_folder(window, &folder, cx);
+    send("Ask about 3000 folders", window, cx);
+    let command = format!("deploy{}", " folder".repeat(3_000));
+    let scope =
+        format!("For this session: run {command} *, treat /elsewhere as part of the project");
+    let asking = [
+        &["Ask about 3000 folders", "Run", &command, "waiting"][..],
+        &["Run this?"],
+        &ANSWERS,
+        &[&command[..20_000], "1006 more characters aren't shown"],
+        &[&scope[..20_000], "1071 more characters aren't shown"],
+    ];
+    wait_until_shown(&asking.concat(), window, cx).await;
 }

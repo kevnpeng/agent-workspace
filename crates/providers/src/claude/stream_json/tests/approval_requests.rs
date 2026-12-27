@@ -1,5 +1,5 @@
 use super::*;
-use session_model::Approval;
+use session_model::{Approval, AskedBy};
 
 #[test]
 fn an_approval_is_asked_for_and_withdrawn_by_its_request() {
@@ -9,8 +9,11 @@ fn an_approval_is_asked_for_and_withdrawn_by_its_request() {
     let expected = Approval {
         id: "r".into(),
         step: "a".into(),
+        asked_by: AskedBy::Subagent,
+        reason: None,
         action: Action::Work(Work::Run("ls".into())),
-        details: None,
+        change: None,
+        settings: vec![],
         for_session: vec![],
     };
     assert_eq!(asked, [Event::ApprovalRequested(expected)]);

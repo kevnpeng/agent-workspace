@@ -21,6 +21,22 @@ pub struct Look {
     tries: Vec<Try>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LookState {
+    Running,
+    Waiting,
+    Done,
+    Unfinished { targets: usize, problem: Problem },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Problem {
+    Failed,
+    Denied,
+    Stopped,
+    Mixed,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Try {
     step: Arc<str>,
@@ -66,46 +82,45 @@ impl Look {
             .collect()
     }
 
-    pub fn is_running(&self) -> bool {
-        self.tries
-            .iter()
-            .any(|tried| tried.state == StepState::Running)
-    }
-
-    pub fn is_waiting(&self) -> bool {
-        self.tries
-            .iter()
-            .any(|tried| tried.state == StepState::Waiting)
-    }
-
-    pub fn failed(&self) -> usize {
-        self.targets_where_every_try(|state| match state {
-            StepState::Ended(StepResult::Failed | StepResult::Denied | StepResult::Stopped) => true,
-            StepState::Running
-            | StepState::Waiting
-            | StepState::Ended(StepResult::Done | StepResult::Changed(_)) => false,
-        })
-    }
-
-    pub fn denied(&self) -> usize {
-        self.targets_where_every_try(|state| *state == StepState::Ended(StepResult::Denied))
-    }
-
-    pub fn stopped(&self) -> usize {
-        self.targets_where_every_try(|state| *state == StepState::Ended(StepResult::Stopped))
-    }
-
-    fn targets_where_every_try(&self, is_in: impl Fn(&StepState) -> bool) -> usize {
+    pub fn state(&self) -> LookState {
+        let is_any = |state| self.tries.iter().any(|tried| tried.state == state);
+        if is_any(StepState::Waiting) {
+            return LookState::Waiting;
+        }
+        if is_any(StepState::Running) {
+            return LookState::Running;
+        }
         let files = self.files().into_iter().cloned().map(Target::File);
         let patterns = self.patterns().into_iter().cloned().map(Target::Pattern);
-        files
+        let problems: Vec<_> = files
             .chain(patterns)
-            .filter(|target| {
-                self.tries
-                    .iter()
-                    .filter(|tried| tried.target == *target)
-                    .all(|tried| is_in(&tried.state))
-            })
-            .count()
+            .filter_map(|target| self.problem(&target))
+            .collect();
+        match problems.first() {
+            None => LookState::Done,
+            Some(first) => LookState::Unfinished {
+                targets: problems.len(),
+                problem: if problems.iter().all(|problem| problem == first) {
+                    *first
+                } else {
+                    Problem::Mixed
+                },
+            },
+        }
+    }
+
+    fn problem(&self, target: &Target) -> Option<Problem> {
+        let mut last = None;
+        for tried in self.tries.iter().filter(|tried| tried.target == *target) {
+            last = Some(match tried.state {
+                StepState::Ended(StepResult::Failed) => Problem::Failed,
+                StepState::Ended(StepResult::Denied) => Problem::Denied,
+                StepState::Ended(StepResult::Stopped) => Problem::Stopped,
+                StepState::Running
+                | StepState::Waiting
+                | StepState::Ended(StepResult::Done | StepResult::Changed(_)) => return None,
+            });
+        }
+        last
     }
 }

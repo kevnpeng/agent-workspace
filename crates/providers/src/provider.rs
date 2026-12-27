@@ -33,13 +33,17 @@ impl Provider {
 
     pub fn start(&self, folder: PathBuf, request: Arc<str>) -> (Agent, Events) {
         let executable = self.executable.clone();
-        let (agent, events) = agent::connect(|instructions, outbox| {
-            self.agent_io
-                .spawn(claude::run(executable, folder, instructions, outbox))
+        let (agent, events) = agent::connect(|instructions, stop_turn, outbox| {
+            self.agent_io.spawn(claude::run(
+                executable,
+                folder,
+                instructions,
+                stop_turn,
+                outbox,
+            ))
         });
-        if let Some(line) = agent.free_line() {
-            line.send(request);
-        }
+        let line = agent.free_line().expect("a new agent has nothing unsent");
+        line.send(request);
         (agent, events)
     }
 }

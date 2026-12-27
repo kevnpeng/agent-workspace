@@ -34,11 +34,11 @@ pub fn quiet(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button
 }
 
 pub fn first_click(
-    handle: impl Fn(&mut Window, &mut App) + 'static,
+    handle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
     move |click, window, cx| {
         if click.click_count() == 1 {
-            handle(window, cx);
+            handle(click, window, cx);
         }
     }
 }

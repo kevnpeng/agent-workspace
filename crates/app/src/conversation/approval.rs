@@ -1,52 +1,84 @@
+mod visible_text;
+mod wording;
+
 use super::rows;
 use crate::{
     button,
     theme::{self, TypographyExt},
 };
 use gpui_kit::{
-    App, Div, InteractiveElement, IntoElement, ParentElement, Pixels, SharedString,
-    StatefulInteractiveElement, Styled, Window, base::TestTextExt, div, prelude::FluentBuilder, px,
+    App, Div, InteractiveElement, IntoElement, ParentElement, Pixels, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, Window,
+    base::{Scrollbar, ScrollbarMode, TestTextExt},
+    div, px,
 };
-use session_model::{Action, Answer, Approval, Grant, Target, Work};
+use session_model::{Answer, Approval, AskedBy};
 use std::{rc::Rc, sync::Arc};
+use visible_text::{VisibleText, visible};
 
 const LONGEST_NAMED_IN_THE_QUESTION: usize = 80;
-const MOST_LINES_OF_DETAIL: usize = 200;
-const TALLEST_BLOCK: Pixels = px(240.);
+const MOST_CHARACTERS: usize = 20_000;
+const TALLEST_CODE: Pixels = px(240.);
+const TALLEST_NOTE: Pixels = px(60.);
+
+enum BlockLook {
+    Code,
+    Note,
+}
 
 pub fn approval(
     approval: &Approval,
     others_waiting: usize,
     answer: impl Fn(Answer, &mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
 ) -> Div {
-    let (verb, subject) = question(&approval.action);
-    let fits_in_the_question =
-        subject.lines().count() == 1 && subject.chars().count() <= LONGEST_NAMED_IN_THE_QUESTION;
-    let subject = visible(subject);
-    let question = div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_wrap()
-        .typography(theme::UI)
-        .text_color(theme::ON_SURFACE);
+    let (verb, subject) = wording::question(&approval.action);
+    let subject = visible(subject, MOST_CHARACTERS);
+    let fits_in_the_question = subject.text.lines().count() == 1
+        && subject.text.chars().count() <= LONGEST_NAMED_IN_THE_QUESTION;
     let question = if fits_in_the_question {
-        question
-            .child(words(format!("{verb}\u{a0}")))
-            .child(
-                div()
-                    .min_w_0()
-                    .typography(theme::CODE)
-                    .child(words(subject.clone())),
-            )
-            .child(words("?"))
+        question(verb, Some(subject.text.clone()))
     } else {
-        question.child(words(format!("{verb} this?")))
+        question(verb, None)
     };
-    let blocks = [
+    let asked = [
         (!fits_in_the_question).then_some(subject),
-        approval.details.as_deref().map(shortened),
+        approval
+            .change
+            .as_ref()
+            .map(|change| visible(&wording::changed_lines(change), MOST_CHARACTERS)),
+        Some(visible(
+            &wording::listed(&approval.settings),
+            MOST_CHARACTERS,
+        )),
     ];
+    let asked_by = match approval.asked_by {
+        AskedBy::Agent => None,
+        AskedBy::Subagent => Some("Asked by a subagent"),
+    };
+    let about_the_change = approval.change.as_ref().and_then(wording::about_the_change);
+    let mut block = |name: String, look: BlockLook, shown: VisibleText| {
+        let id = SharedString::from(format!("{name} {}", approval.id));
+        block(id, look, shown, window, cx)
+    };
+    let mut long_note = |name: &str, text: &str| {
+        let shown = visible(text, MOST_CHARACTERS);
+        block(name.into(), BlockLook::Note, shown)
+    };
+    let reason = approval
+        .reason
+        .as_deref()
+        .map(|reason| long_note("reason", reason));
+    let scope =
+        wording::session_scope(&approval.for_session).map(|scope| long_note("scope", &scope));
+    let asked: Vec<_> = asked
+        .into_iter()
+        .flatten()
+        .filter(|shown| !shown.text.is_empty())
+        .enumerate()
+        .map(|(index, shown)| block(format!("asked {index}"), BlockLook::Code, shown))
+        .collect();
     div()
         .flex()
         .flex_col()
@@ -62,30 +94,46 @@ pub fn approval(
                 .child(question)
                 .child(answers(approval, answer)),
         )
-        .children(
-            blocks
-                .into_iter()
-                .flatten()
-                .enumerate()
-                .map(|(index, text)| block(approval, index, text)),
-        )
-        .children(session_scope(approval).map(|scope| note(format!("For this session: {scope}"))))
-        .when(others_waiting > 0, |bar| {
-            bar.child(note(format!("{others_waiting} more waiting")))
-        })
+        .children(asked_by.map(note))
+        .children(reason)
+        .children(about_the_change.map(note))
+        .children(asked)
+        .children(scope)
+        .children((others_waiting > 0).then(|| note(format!("{others_waiting} more waiting"))))
+}
+
+fn question(verb: &str, subject: Option<String>) -> Div {
+    let question = div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_wrap()
+        .typography(theme::UI)
+        .text_color(theme::ON_SURFACE);
+    match subject {
+        Some(subject) => question
+            .child(words(format!("{verb}\u{a0}")))
+            .child(
+                div()
+                    .min_w_0()
+                    .typography(theme::CODE)
+                    .child(words(subject)),
+            )
+            .child(words("?")),
+        None => question.child(words(format!("{verb} this?"))),
+    }
 }
 
 fn answers(approval: &Approval, answer: impl Fn(Answer, &mut Window, &mut App) + 'static) -> Div {
     let answer = Rc::new(answer);
     let on_first_click = |given: Answer| {
         let answer = answer.clone();
-        button::first_click(move |window, cx| answer(given.clone(), window, cx))
+        button::first_click(move |_, window, cx| answer(given, window, cx))
     };
     let id = |name: &str| SharedString::from(format!("{name} {}", approval.id));
     let for_session = (!approval.for_session.is_empty()).then(|| {
-        button::secondary(id("allow-for-session"), "Allow for this session").on_click(
-            on_first_click(Answer::AllowForSession(approval.for_session.clone())),
-        )
+        button::secondary(id("allow-for-session"), "Allow for this session")
+            .on_click(on_first_click(Answer::AllowForSession))
     });
     div()
         .flex()
@@ -99,88 +147,47 @@ fn answers(approval: &Approval, answer: impl Fn(Answer, &mut Window, &mut App) +
         )
 }
 
-fn question(action: &Action) -> (&'static str, &str) {
-    match action {
-        Action::Look(Target::File(file)) => ("Read", file),
-        Action::Look(Target::Pattern(pattern)) => ("Search for", pattern),
-        Action::Work(Work::Edit(file)) => ("Edit", file),
-        Action::Work(Work::Write(file)) => ("Write", file),
-        Action::Work(Work::Run(command)) => ("Run", command),
-        Action::Work(Work::Delegate(task)) => ("Start a subagent to", task),
-        Action::Work(Work::Fetch(address)) => ("Fetch", address),
-        Action::Work(Work::UseTool(tool)) => ("Use", tool),
-    }
-}
-
-fn session_scope(approval: &Approval) -> Option<String> {
-    if let (Action::Work(Work::Run(command)), [Grant::Run(allowed)]) =
-        (&approval.action, &approval.for_session[..])
-        && command == allowed
-        && !allowed.contains('*')
-    {
-        return None;
-    }
-    let grants: Vec<_> = approval.for_session.iter().map(described).collect();
-    (!grants.is_empty()).then(|| visible(&grants.join(", ")))
-}
-
-fn described(grant: &Grant) -> String {
-    match grant {
-        Grant::Run(pattern) => format!("run {pattern}"),
-        Grant::Read(pattern) => format!("read {pattern}"),
-        Grant::Use {
-            tool,
-            pattern: Some(pattern),
-        } => format!("use {tool} for {pattern}"),
-        Grant::Use {
-            tool,
-            pattern: None,
-        } => format!("any use of {tool}"),
-        Grant::ChangeFiles => "all file changes".into(),
-        Grant::WorkIn(folder) => format!("work in {folder}"),
-    }
-}
-
-fn shortened(details: &str) -> String {
-    let mut lines = details.lines();
-    let shown: Vec<_> = lines.by_ref().take(MOST_LINES_OF_DETAIL).collect();
-    let shown = visible(&shown.join("\n"));
-    match lines.count() {
-        0 => shown,
-        hidden => format!("{shown}\n… and {hidden} more lines"),
-    }
-}
-
-fn visible(text: &str) -> String {
-    text.chars()
-        .flat_map(|character| {
-            let is_shown = character == '\n' || character == '\t' || !is_hidden(character);
-            let escaped = (!is_shown).then(|| character.escape_unicode());
-            let plain = is_shown.then_some(character);
-            escaped.into_iter().flatten().chain(plain)
-        })
-        .collect()
-}
-
-fn is_hidden(character: char) -> bool {
-    character.is_control()
-        || matches!(
-            character,
-            '\u{200b}'..='\u{200f}'
-                | '\u{2028}'..='\u{202e}'
-                | '\u{2060}'..='\u{2069}'
-                | '\u{feff}'
-                | '\u{e0000}'..='\u{e007f}'
+fn block(
+    id: SharedString,
+    look: BlockLook,
+    shown: VisibleText,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    let VisibleText { text, left_out } = shown;
+    let (tallest, content) = match look {
+        BlockLook::Code => (TALLEST_CODE, code(text)),
+        BlockLook::Note => (TALLEST_NOTE, note(text)),
+    };
+    let position = window.use_keyed_state(id.clone(), cx, |_, _| ScrollHandle::new());
+    let position = position.read(cx).clone();
+    let scrollbar = Scrollbar::vertical(&position)
+        .id(SharedString::from(format!("{id} scrollbar")))
+        .mode(ScrollbarMode::Always)
+        .styles(|styles| styles.thumb(|thumb| thumb.bg(theme::ON_SURFACE_MUTED)));
+    let scrolling = div()
+        .relative()
+        .child(
+            div()
+                .id(id)
+                .max_h(tallest)
+                .overflow_y_scroll()
+                .track_scroll(&position)
+                .child(content),
         )
+        .child(div().absolute().inset_0().child(scrollbar));
+    let cut = (left_out > 0).then(|| note(format!("{left_out} more characters aren't shown")));
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme::SPACING_SM)
+        .child(scrolling)
+        .children(cut)
 }
 
-fn block(approval: &Approval, index: usize, text: String) -> impl IntoElement + use<> {
-    let id = SharedString::from(format!("asked {index} {}", approval.id));
+fn code(text: String) -> Div {
     let text: Arc<str> = text.into();
     div()
-        .id(id)
-        .max_h(TALLEST_BLOCK)
-        .overflow_y_scroll()
         .p_2()
         .rounded(theme::ROUNDED_SM)
         .bg(theme::SURFACE)
@@ -189,7 +196,7 @@ fn block(approval: &Approval, index: usize, text: String) -> impl IntoElement + 
         .child(rows::text("text", &text))
 }
 
-fn note(text: String) -> Div {
+fn note(text: impl Into<SharedString>) -> Div {
     div()
         .typography(theme::UI)
         .text_color(theme::ON_SURFACE_MUTED)
@@ -199,58 +206,4 @@ fn note(text: String) -> Div {
 fn words(text: impl Into<SharedString>) -> impl IntoElement {
     let text = text.into();
     div().min_w_0().child(text.clone()).test_text(text)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn characters_that_could_hide_a_command_are_spelled_out() {
-        for (text, shown) in [
-            ("ls -la\n\tcd é 日本", "ls -la\n\tcd é 日本"),
-            ("ls\r rm", "ls\\u{d} rm"),
-            (
-                "a\u{202e}b\u{200b}c\u{1b}[8m",
-                "a\\u{202e}b\\u{200b}c\\u{1b}[8m",
-            ),
-        ] {
-            assert_eq!(visible(text), shown);
-        }
-    }
-
-    #[test]
-    fn long_details_say_how_much_is_missing() {
-        assert_eq!(shortened("one\ntwo"), "one\ntwo");
-        let shown = shortened(&"line\n".repeat(MOST_LINES_OF_DETAIL + 3));
-        assert!(shown.ends_with("line\n… and 3 more lines"));
-    }
-
-    #[test]
-    fn the_session_scope_shows_whenever_it_is_wider_than_the_question() {
-        for (command, grants, shown) in [
-            ("npm test", vec![Grant::Run("npm test".into())], None),
-            ("npm test", vec![], None),
-            ("rm *", vec![Grant::Run("rm *".into())], Some("run rm *")),
-            (
-                "mkdir a",
-                vec![Grant::Run("mkdir a *".into())],
-                Some("run mkdir a *"),
-            ),
-            (
-                "touch /b/c",
-                vec![Grant::ChangeFiles, Grant::WorkIn("/b".into())],
-                Some("all file changes, work in /b"),
-            ),
-        ] {
-            let approval = Approval {
-                id: "approval".into(),
-                step: "step".into(),
-                action: Action::Work(Work::Run(command.into())),
-                details: None,
-                for_session: grants,
-            };
-            assert_eq!(session_scope(&approval).as_deref(), shown, "{command}");
-        }
-    }
 }

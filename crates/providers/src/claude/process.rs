@@ -1,4 +1,4 @@
-use super::{EXECUTABLE, approvals, message_id, stream_json, tools::ProjectFolder};
+use super::{EXECUTABLE, message_id, outgoing, stream_json, tools::ProjectFolder};
 use crate::{agent::Instruction, outbox::Outbox};
 use session_model::Event;
 use std::{
@@ -8,9 +8,9 @@ use std::{
     sync::Arc,
 };
 use tokio::{
-    io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader},
+    io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
     process::{Child, ChildStderr, ChildStdin, ChildStdout, Command},
-    sync::mpsc,
+    sync::{Notify, mpsc},
 };
 
 const ARGUMENTS: [&str; 11] = [
@@ -42,6 +42,7 @@ pub async fn run(
     executable: PathBuf,
     folder: PathBuf,
     instructions: mpsc::Receiver<Instruction>,
+    stop: Arc<Notify>,
     mut outbox: Outbox,
 ) {
     let (mut process, input, output, complaints) = match start(&executable, &folder) {
@@ -56,7 +57,7 @@ pub async fn run(
     let (refusals, unsent_refusals) = mpsc::channel(MOST_REFUSALS);
     tokio::select! {
         biased;
-        () = write_until_released(input, instructions, unsent_refusals) => {}
+        () = write_until_released(input, instructions, &stop, unsent_refusals) => {}
         () = read_until_ended(&mut process, output, complaints, &folder, &mut outbox, &refusals) => {}
     }
 }
@@ -79,23 +80,25 @@ fn start(
 }
 
 async fn write_until_released(
-    mut input: ChildStdin,
+    mut input: impl AsyncWrite + Unpin,
     mut instructions: mpsc::Receiver<Instruction>,
+    stop: &Notify,
     mut refusals: mpsc::Receiver<String>,
 ) {
     loop {
         let line = tokio::select! {
+            biased;
             instruction = instructions.recv() => match instruction {
                 Some(Instruction::Send(request)) => {
-                    stream_json::user_message(&message_id::random(), &request)
+                    outgoing::user_message(&message_id::random(), &request)
                 }
                 Some(Instruction::Answer { approval, answer }) => {
-                    approvals::answer(&approval, &answer)
+                    outgoing::answer(&approval, answer)
                 }
-                Some(Instruction::StopTurn) => approvals::stop_turn(),
                 None => return,
             },
-            Some(request) = refusals.recv() => approvals::refusal(&request),
+            Some(request) = refusals.recv() => outgoing::refusal(&request),
+            () = stop.notified() => outgoing::stop_turn(),
         };
         input.write_all(line.as_bytes()).await.ok();
     }
@@ -170,5 +173,44 @@ fn why_it_ended(status: io::Result<ExitStatus>, last_complaint: Option<String>) 
     match last_complaint {
         Some(complaint) => format!("{reason} Its last warning or error was: {complaint}").into(),
         None => reason.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent;
+    use tokio::{
+        io::{AsyncReadExt, duplex},
+        task::yield_now,
+    };
+
+    const MORE_THAN_IS_SENT: usize = 64 * 1024;
+
+    #[tokio::test]
+    async fn stopping_works_when_no_more_messages_fit_and_goes_out_after_them() {
+        let (input, mut sent) = duplex(MORE_THAN_IS_SENT);
+        let (_refusals, unsent_refusals) = mpsc::channel(1);
+        let (agent, _events) = agent::connect(|instructions, stop, _| {
+            tokio::spawn(async move {
+                write_until_released(input, instructions, &stop, unsent_refusals).await;
+            })
+        });
+        let mut messages = 0;
+        while let Some(line) = agent.free_line() {
+            line.send("Hello".into());
+            messages += 1;
+        }
+        agent.stop_turn();
+        yield_now().await;
+        agent.stop().await;
+
+        let mut text = String::new();
+        sent.read_to_string(&mut text).await.expect("it is text");
+        let lines: Vec<_> = text.lines().collect();
+        let (last, earlier) = lines.split_last().expect("something is sent");
+        assert!(last.contains("interrupt"), "{text}");
+        assert_eq!(earlier.len(), messages);
+        assert!(earlier.iter().all(|line| line.contains("Hello")), "{text}");
     }
 }

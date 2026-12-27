@@ -1,12 +1,20 @@
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
-use session_model::{Action, ChangeKind, FileChange, StepResult, Target, Work};
+use session_model::{Action, Change, ChangeKind, FileChange, Setting, StepResult, Target, Work};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
 
+type Inputs = &'static [&'static str];
+
 pub struct ProjectFolder(PathBuf);
+
+pub struct Described {
+    pub action: Action,
+    pub change: Option<Change>,
+    pub settings: Vec<Setting>,
+}
 
 #[derive(Deserialize)]
 struct Replaced {
@@ -48,6 +56,10 @@ impl ProjectFolder {
         Self(path)
     }
 
+    pub fn contains(&self, path: &str) -> bool {
+        Path::new(path).starts_with(&self.0)
+    }
+
     fn short_name(&self, file: &str) -> Arc<str> {
         match Path::new(file).strip_prefix(&self.0) {
             Ok(inside) => inside.to_string_lossy().into(),
@@ -57,54 +69,91 @@ impl ProjectFolder {
 }
 
 pub fn action(tool: &str, input: &Value, folder: &ProjectFolder) -> Action {
+    let (action, _) = question(tool, input, folder);
+    action
+}
+
+pub fn describe(tool: &str, input: &Value, folder: &ProjectFolder) -> Described {
+    let (action, in_the_question) = question(tool, input, folder);
+    let (change, in_the_change) = change(tool, input).unzip();
+    let shown = [in_the_question, in_the_change.unwrap_or_default()].concat();
+    Described {
+        action,
+        change,
+        settings: settings_except(&shown, input),
+    }
+}
+
+fn question(tool: &str, input: &Value, folder: &ProjectFolder) -> (Action, Inputs) {
     let text = |name| input.get(name).and_then(Value::as_str);
-    let known = match tool {
-        "Read" => text("file_path").map(|file| Action::Look(Target::File(folder.short_name(file)))),
-        "Glob" | "Grep" => text("pattern").map(|text| Action::Look(Target::Pattern(text.into()))),
-        "WebSearch" => text("query").map(|text| Action::Look(Target::Pattern(text.into()))),
-        "Edit" => text("file_path").map(|file| Action::Work(Work::Edit(folder.short_name(file)))),
-        "NotebookEdit" => {
-            text("notebook_path").map(|file| Action::Work(Work::Edit(folder.short_name(file))))
-        }
-        "Write" => text("file_path").map(|file| Action::Work(Work::Write(folder.short_name(file)))),
-        "Bash" => text("command").map(|command| Action::Work(Work::Run(command.into()))),
-        "Agent" => text("description").map(|task| Action::Work(Work::Delegate(task.into()))),
-        "WebFetch" => text("url").map(|address| Action::Work(Work::Fetch(address.into()))),
-        _ => None,
+    let look_at = |file: &str| Action::Look(Target::File(folder.short_name(file)));
+    let look_for = |pattern: &str| Action::Look(Target::Pattern(pattern.into()));
+    let edit = |file: &str| Action::Work(Work::Edit(folder.short_name(file)));
+    let write = |file: &str| Action::Work(Work::Write(folder.short_name(file)));
+    let run = |command: &str| Action::Work(Work::Run(command.into()));
+    let delegate = |task: &str| Action::Work(Work::Delegate(task.into()));
+    let fetch = |address: &str| Action::Work(Work::Fetch(address.into()));
+    let (action, inputs): (_, Inputs) = match tool {
+        "Read" => (
+            text("file_path").map(look_at),
+            &["file_path", "limit", "offset"],
+        ),
+        "Glob" | "Grep" => (text("pattern").map(look_for), &["pattern"]),
+        "WebSearch" => (text("query").map(look_for), &["query"]),
+        "Edit" => (text("file_path").map(edit), &["file_path"]),
+        "NotebookEdit" => (text("notebook_path").map(edit), &["notebook_path"]),
+        "Write" => (text("file_path").map(write), &["file_path"]),
+        "Bash" => (
+            text("command").map(run),
+            &["command", "description", "timeout"],
+        ),
+        "Agent" => (text("description").map(delegate), &["description"]),
+        "WebFetch" => (text("url").map(fetch), &["url", "prompt"]),
+        _ => (None, &[]),
     };
-    known.unwrap_or_else(|| Action::Work(Work::UseTool(tool.into())))
+    match action {
+        Some(action) => (action, inputs),
+        None => (Action::Work(Work::UseTool(tool.into())), &[]),
+    }
 }
 
-pub fn details(tool: &str, input: &Value) -> Option<Arc<str>> {
-    let change = match tool {
-        "Edit" => field(input, |replaced: Replaced| replaced.to_text()),
-        "Write" => field(input, |written: Written| marked('+', &written.content)),
-        _ => None,
-    };
-    change
-        .map(Arc::from)
-        .or_else(|| everything_except(not_worth_repeating(tool), input))
-}
-
-fn not_worth_repeating(tool: &str) -> &'static [&'static str] {
+fn change(tool: &str, input: &Value) -> Option<(Change, Inputs)> {
     match tool {
-        "Read" => &["file_path", "limit", "offset"],
-        "NotebookEdit" => &["notebook_path"],
-        "Glob" | "Grep" => &["pattern"],
-        "WebSearch" => &["query"],
-        "WebFetch" => &["url", "prompt"],
-        "Bash" => &["command", "description", "timeout"],
-        _ => &[],
+        "Edit" => field(input, |replaced: Replaced| {
+            let change = Change::Replace {
+                old: replaced.old_string.into(),
+                new: replaced.new_string.into(),
+                everywhere: replaced.replace_all,
+            };
+            let inputs: Inputs = &["old_string", "new_string", "replace_all"];
+            (change, inputs)
+        }),
+        "Write" => field(input, |written: Written| {
+            let inputs: Inputs = &["content"];
+            (Change::Write(written.content.into()), inputs)
+        }),
+        _ => None,
     }
 }
 
-fn everything_except(names: &[&str], input: &Value) -> Option<Arc<str>> {
-    let mut rest = input.clone();
-    if let Some(fields) = rest.as_object_mut() {
-        fields.retain(|name, _| !names.contains(&name.as_str()));
+fn settings_except(shown: &[&str], input: &Value) -> Vec<Setting> {
+    let setting = |name: &str, value: &Value| Setting {
+        name: name.into(),
+        value: value
+            .as_str()
+            .map_or_else(|| value.to_string().into(), Arc::from),
+    };
+    match input {
+        Value::Object(inputs) => inputs
+            .iter()
+            .filter(|(name, _)| !shown.contains(&name.as_str()))
+            .map(|(name, value)| setting(name, value))
+            .collect(),
+        Value::Null => Vec::new(),
+        Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => {
+            vec![setting("input", input)]
+        }
     }
-    let rest = format!("{rest:#}");
-    (rest != "{}").then(|| rest.into())
 }
 
 pub fn result(details: &Value, folder: &ProjectFolder) -> Option<StepResult> {
@@ -120,21 +169,6 @@ pub fn result(details: &Value, folder: &ProjectFolder) -> Option<StepResult> {
 
 fn field<T: DeserializeOwned, R>(value: &Value, read: impl FnOnce(T) -> R) -> Option<R> {
     T::deserialize(value).ok().map(read)
-}
-
-fn marked(mark: char, text: &str) -> String {
-    let lines: Vec<_> = text.lines().map(|line| format!("{mark}{line}")).collect();
-    lines.join("\n")
-}
-
-impl Replaced {
-    fn to_text(&self) -> String {
-        let scope = self.replace_all.then(|| "Everywhere in the file:".into());
-        let changes = [marked('-', &self.old_string), marked('+', &self.new_string)];
-        let changes = changes.into_iter().filter(|lines| !lines.is_empty());
-        let text: Vec<_> = scope.into_iter().chain(changes).collect();
-        text.join("\n")
-    }
 }
 
 impl Changed {

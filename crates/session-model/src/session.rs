@@ -10,7 +10,7 @@ use std::{mem, sync::Arc};
 pub struct Session {
     entries: Vec<Entry>,
     requests: usize,
-    running_steps: Vec<RunningStep>,
+    open_steps: Vec<OpenStep>,
     approvals: Vec<Approval>,
     status: Status,
 }
@@ -24,7 +24,7 @@ pub enum Status {
 }
 
 #[derive(Debug)]
-struct RunningStep {
+struct OpenStep {
     id: Arc<str>,
     entry: usize,
 }
@@ -34,7 +34,7 @@ impl Session {
         let mut session = Self {
             entries: Vec::new(),
             requests: 0,
-            running_steps: Vec::new(),
+            open_steps: Vec::new(),
             approvals: Vec::new(),
             status: Status::Answering,
         };
@@ -86,22 +86,20 @@ impl Session {
                 let settled = self.settle();
                 self.status = Status::Ended { reason };
                 self.approvals.clear();
-                self.stop_running_steps().min(settled)
+                self.stop_open_steps().min(settled)
             }
         }
     }
 
-    pub fn answer(&mut self, approval: &str, answer: &Answer) -> bool {
-        let Some(approval) = self.take_approval(approval) else {
-            return false;
-        };
+    pub fn answer(&mut self, approval: &str, answer: Answer) -> Option<Approval> {
+        let approval = self.take_approval(approval)?;
         match answer {
-            Answer::Deny => {}
-            Answer::AllowOnce | Answer::AllowForSession(_) => {
-                self.change_step(&approval.step, StepState::Running);
+            Answer::Deny => self.end_step(&approval.step, StepResult::Denied),
+            Answer::AllowOnce | Answer::AllowForSession => {
+                self.change_step(&approval.step, StepState::Running)
             }
-        }
-        true
+        };
+        Some(approval)
     }
 
     pub fn approvals(&self) -> &[Approval] {
@@ -110,6 +108,13 @@ impl Session {
 
     pub fn status(&self) -> &Status {
         &self.status
+    }
+
+    pub fn is_in_a_turn(&self) -> bool {
+        match self.status {
+            Status::Answering | Status::FollowingUp => true,
+            Status::Ready | Status::Ended { .. } => false,
+        }
     }
 
     pub fn entries(&self) -> &[Entry] {
@@ -163,18 +168,18 @@ impl Session {
                 state: StepState::Running,
             })),
         };
-        self.running_steps.push(RunningStep { id, entry });
+        self.open_steps.push(OpenStep { id, entry });
         entry.min(settled)
     }
 
     fn end_step(&mut self, id: &Arc<str>, result: StepResult) -> usize {
         let entry = self.change_step(id, StepState::Ended(result));
-        self.running_steps.retain(|step| step.id != *id);
+        self.open_steps.retain(|step| step.id != *id);
         entry
     }
 
     fn change_step(&mut self, id: &Arc<str>, state: StepState) -> usize {
-        match self.running_steps.iter().find(|step| step.id == *id) {
+        match self.open_steps.iter().find(|step| step.id == *id) {
             Some(step) => {
                 let entry = step.entry;
                 self.change_entry(entry, id, state);
@@ -205,10 +210,10 @@ impl Session {
         Some(self.approvals.remove(position))
     }
 
-    fn stop_running_steps(&mut self) -> usize {
-        let running = mem::take(&mut self.running_steps);
-        let first = running.iter().map(|step| step.entry).min();
-        for step in running {
+    fn stop_open_steps(&mut self) -> usize {
+        let open = mem::take(&mut self.open_steps);
+        let first = open.iter().map(|step| step.entry).min();
+        for step in open {
             self.change_entry(step.entry, &step.id, StepState::Ended(StepResult::Stopped));
         }
         first.unwrap_or(self.entries.len())

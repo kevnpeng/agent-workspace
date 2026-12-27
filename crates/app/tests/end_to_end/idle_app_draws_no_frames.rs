@@ -37,10 +37,14 @@ async fn an_approval_draws_no_frames_while_it_waits(cx: &mut TestAppContext) {
     let folder = Folder::new("idle-approval");
     let window = start(cx);
     open_folder(window, &folder, cx);
-    send("Ask to read a.md", window, cx);
+    send("Ask about 1000 folders", window, cx);
+    let command = format!("deploy{}", " folder".repeat(1_000));
+    let scope =
+        format!("For this session: run {command} *, treat /elsewhere as part of the project");
     let asking = [
-        &["Ask to read a.md", "Read", "a.md", "waiting"][..],
-        &["Read\u{a0}", "a.md", "?", "Deny", "Allow once"],
+        &["Ask about 1000 folders", "Run", &command, "waiting"][..],
+        &["Run this?", "Deny", "Allow for this session", "Allow once"],
+        &[&command, &scope],
     ];
     wait_until_shown(&asking.concat(), window, cx).await;
     assert_idle(&mut VisualTestContext::from_window(window, cx));

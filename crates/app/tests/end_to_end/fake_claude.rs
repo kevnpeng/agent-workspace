@@ -17,6 +17,8 @@ const CLEARED: &str =
     r#"{"type":"conversation_reset","new_conversation_id":"2696fcf5","trigger":"clear"}"#;
 const REDIRECTED: &str =
     r#"{"type":"create","filePath":"redirected.md","content":"one\n","structuredPatch":[]}"#;
+const HOOK_REASON: &str =
+    r#""decision_reason":"Searches are logged","decision_reason_type":"hook""#;
 const HARMLESS_WARNING: &str = "Ignoring 1 permissions.allow entry from .claude/settings.json";
 const HALF_A_LINE: &str =
     r#"{"type":"system","subtype":"commands_changed","commands":[{"name":"dep"#;
@@ -125,8 +127,25 @@ fn answer(id: &str, request: &str) {
             ask_to_run("a", command);
             finish_asking(&["a"], id);
         }
+        ["Ask", "about", amount, "folders"] => {
+            let amount = amount.parse().expect("the amount is a number");
+            ask_to_run("a", &format!("deploy{}", " folder".repeat(amount)));
+            finish_asking(&["a"], id);
+        }
         ["Ask", "to", "read", file] => {
-            ask("a", "Read", &format!(r#"{{"file_path":"{file}"}}"#), "[]");
+            let input = format!(r#"{{"file_path":"{file}"}}"#);
+            println!("{}", tool("a", "Read", &input));
+            ask("a", "Read", &input, r#""permission_suggestions":[]"#);
+            finish_asking(&["a"], id);
+        }
+        ["Ask", "to", "search", "for", query] => {
+            let input = format!(r#"{{"query":"{query}"}}"#);
+            println!("{}", tool("a", "WebSearch", &input));
+            ask("a", "WebSearch", &input, HOOK_REASON);
+            finish_asking(&["a"], id);
+        }
+        ["Ask", "from", "a", "subagent"] => {
+            ask("a", "Bash", r#"{"command":"ls"}"#, r#""agent_id":"a5f3""#);
             finish_asking(&["a"], id);
         }
         ["Ask", "three", "times"] => {
@@ -190,15 +209,15 @@ fn answer(id: &str, request: &str) {
 fn ask_to_run(step: &str, command: &str) {
     let input = format!(r#"{{"command":"{command}"}}"#);
     let suggestions = format!(
-        r#"[{{"type":"addRules","rules":[{{"toolName":"Bash","ruleContent":"{command} *"}}],"behavior":"allow","destination":"localSettings"}},{{"type":"setMode","mode":"acceptEdits","destination":"session"}}]"#
+        r#""permission_suggestions":[{{"type":"addRules","rules":[{{"toolName":"Bash","ruleContent":"{command} *"}}],"behavior":"allow","destination":"localSettings"}},{{"type":"addDirectories","directories":["/elsewhere"],"destination":"session"}},{{"type":"setMode","mode":"acceptEdits","destination":"session"}}]"#
     );
+    println!("{}", tool(step, "Bash", &input));
     ask(step, "Bash", &input, &suggestions);
 }
 
-fn ask(step: &str, name: &str, input: &str, suggestions: &str) {
-    println!("{}", tool(step, name, input));
+fn ask(step: &str, name: &str, input: &str, more: &str) {
     println!(
-        r#"{{"type":"control_request","request_id":"ask-{step}","request":{{"subtype":"can_use_tool","tool_name":"{name}","input":{input},"tool_use_id":"{step}","permission_suggestions":{suggestions}}}}}"#
+        r#"{{"type":"control_request","request_id":"ask-{step}","request":{{"subtype":"can_use_tool","tool_name":"{name}","input":{input},"tool_use_id":"{step}",{more}}}}}"#
     );
 }
 
@@ -208,7 +227,7 @@ fn finish_asking(steps: &[&str], id: &str) {
         if is_an_order_to_stop(&answer) {
             for step in &steps[index..] {
                 println!(r#"{{"type":"control_cancel_request","request_id":"ask-{step}"}}"#);
-                let stopped = r#""call_ended":"stopped_before_run""#;
+                let stopped = r#""non_execution_kind":"user-rejected""#;
                 println!("{}", failed_result(step, stopped));
             }
             return stop(id);
@@ -218,7 +237,7 @@ fn finish_asking(steps: &[&str], id: &str) {
         if answer.contains(r#""behavior":"allow""#) {
             println!("{}", tool_result(step, "null"));
         } else {
-            let denied = r#""permission_decision":{"decision":"reject","source":"user_reject"}"#;
+            let denied = r#""non_execution_kind":"permission-rule","permission_decision":{"decision":"reject","source":"user_reject"}"#;
             println!("{}", failed_result(step, denied));
         }
     }

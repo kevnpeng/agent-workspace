@@ -91,7 +91,7 @@ pub struct User {
 pub struct ResultMeta {
     pub id: String,
     pub permission_decision: Option<Decision>,
-    pub call_ended: Option<CallEnd>,
+    pub non_execution_kind: Option<NotRun>,
 }
 
 #[derive(Deserialize)]
@@ -103,10 +103,9 @@ pub enum Decision {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CallEnd {
-    StoppedBeforeRun,
-    StoppedDuringRun,
+#[serde(rename_all = "kebab-case")]
+pub enum NotRun {
+    UserRejected,
     #[serde(other)]
     Other,
 }
@@ -130,10 +129,23 @@ pub struct ToolRequest {
     pub tool_name: String,
     pub input: Value,
     pub tool_use_id: String,
+    pub agent_id: Option<IgnoredAny>,
+    #[serde(default, deserialize_with = "if_readable")]
+    pub decision_reason: Option<String>,
+    #[serde(default, deserialize_with = "if_readable")]
+    pub decision_reason_type: Option<ReasonType>,
     #[serde(default, deserialize_with = "if_readable")]
     pub permission_suggestions: Vec<Permission>,
     #[serde(default)]
     pub suppress_always_allow_rule: bool,
+}
+
+#[derive(Deserialize)]
+pub enum ReasonType {
+    #[serde(rename = "other")]
+    Generic,
+    #[serde(other)]
+    Specific,
 }
 
 #[derive(Deserialize, Serialize)]

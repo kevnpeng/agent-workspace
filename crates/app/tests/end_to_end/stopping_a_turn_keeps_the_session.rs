@@ -44,7 +44,7 @@ async fn stopping_withdraws_what_was_waiting(cx: &mut TestAppContext) {
         "Deny",
         "Allow for this session",
         "Allow once",
-        "For this session: run deploy *",
+        "For this session: run deploy *, treat /elsewhere as part of the project",
     ];
     wait_until_shown(&asking, window, cx).await;
 

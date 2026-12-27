@@ -1,7 +1,8 @@
 use crate::theme::{self, TypographyExt};
 use gpui_kit::{Div, ParentElement, Pixels, SharedString, Styled, base::TestTextExt, div, px};
 use session_model::{
-    ChangeKind, FileChange, Look, MemoryChange, Step, StepResult, StepState, Work,
+    ChangeKind, FileChange, Look, LookState, MemoryChange, Problem, Step, StepResult, StepState,
+    Work,
 };
 
 const VERB_WIDTH: Pixels = px(74.);
@@ -11,20 +12,23 @@ enum Subject {
     Words(SharedString),
 }
 
-enum Outcome {
-    Unremarkable,
+enum Remark {
+    Nothing,
     Word(SharedString),
     Lines { added: usize, removed: usize },
 }
 
 pub fn look(look: &Look) -> Div {
-    let (verb, subject) = match (&look.files()[..], &look.patterns()[..]) {
-        ([file], []) => (reading(look), code(file)),
-        ([], [pattern]) => (searching(look), code(pattern)),
-        ([], patterns) => (searching(look), words(times(patterns.len()))),
-        (files, []) => (reading(look), words(count(files.len(), "file"))),
+    let (files, patterns) = (look.files(), look.patterns());
+    let targets = files.len() + patterns.len();
+    let state = look.state();
+    let (verb, subject) = match (&files[..], &patterns[..]) {
+        ([file], []) => (reading(state), code(file)),
+        ([], [pattern]) => (searching(state, targets), code(pattern)),
+        ([], patterns) => (searching(state, targets), words(times(patterns.len()))),
+        (files, []) => (reading(state), words(count(files.len(), "file"))),
         (files, patterns) => (
-            reading(look),
+            reading(state),
             words(format!(
                 "{}, searched {}",
                 count(files.len(), "file"),
@@ -32,26 +36,27 @@ pub fn look(look: &Look) -> Div {
             )),
         ),
     };
-    line(verb, subject, look_outcome(look))
-}
-
-fn look_outcome(look: &Look) -> Outcome {
-    if look.is_waiting() {
-        return Outcome::Word("waiting".into());
-    }
-    let failed = look.failed();
-    let problem = if look.denied() == failed {
-        "denied"
-    } else if look.stopped() == failed {
-        "stopped"
-    } else {
-        "failed"
+    let remark = match state {
+        LookState::Running | LookState::Done => Remark::Nothing,
+        LookState::Waiting => Remark::Word("waiting".into()),
+        LookState::Unfinished {
+            targets: unfinished,
+            problem,
+        } => {
+            let word = match problem {
+                Problem::Failed => "failed",
+                Problem::Denied => "denied",
+                Problem::Stopped => "stopped",
+                Problem::Mixed => "unfinished",
+            };
+            Remark::Word(if targets == 1 {
+                word.into()
+            } else {
+                format!("{unfinished} {word}").into()
+            })
+        }
     };
-    match (failed, look.files().len() + look.patterns().len()) {
-        (0, _) => Outcome::Unremarkable,
-        (_, 1) => Outcome::Word(problem.into()),
-        (failed, _) => Outcome::Word(format!("{failed} {problem}").into()),
-    }
+    line(verb, subject, remark)
 }
 
 pub fn step(Step { work, state }: &Step) -> Div {
@@ -61,23 +66,23 @@ pub fn step(Step { work, state }: &Step) -> Div {
         tried,
         asked,
     } = verbs(work);
-    let (verb, outcome) = match state {
+    let (verb, remark) = match state {
         StepState::Running => (doing, if_delegated(work, "running")),
-        StepState::Waiting => (asked, Outcome::Word("waiting".into())),
+        StepState::Waiting => (asked, Remark::Word("waiting".into())),
         StepState::Ended(StepResult::Done) => (did, if_delegated(work, "done")),
         StepState::Ended(StepResult::Changed(change)) => return changed(change),
-        StepState::Ended(StepResult::Denied) => (asked, Outcome::Word("denied".into())),
-        StepState::Ended(StepResult::Failed) => (tried, Outcome::Word("failed".into())),
-        StepState::Ended(StepResult::Stopped) => (asked, Outcome::Word("stopped".into())),
+        StepState::Ended(StepResult::Denied) => (asked, Remark::Word("denied".into())),
+        StepState::Ended(StepResult::Failed) => (tried, Remark::Word("failed".into())),
+        StepState::Ended(StepResult::Stopped) => (asked, Remark::Word("stopped".into())),
     };
-    line(verb, subject(work), outcome)
+    line(verb, subject(work), remark)
 }
 
-fn if_delegated(work: &Work, word: &'static str) -> Outcome {
+fn if_delegated(work: &Work, word: &'static str) -> Remark {
     if matches!(work, Work::Delegate(_)) {
-        Outcome::Word(word.into())
+        Remark::Word(word.into())
     } else {
-        Outcome::Unremarkable
+        Remark::Nothing
     }
 }
 
@@ -92,7 +97,7 @@ pub fn memory_change(change: MemoryChange, agent_name: &str) -> Div {
             format!("{agent_name} now works from a summary of what's above this line"),
         ),
     };
-    line(verb, words(consequence), Outcome::Unremarkable)
+    line(verb, words(consequence), Remark::Nothing)
 }
 
 pub fn labelled(label: &'static str) -> Div {
@@ -144,14 +149,14 @@ fn changed(change: &FileChange) -> Div {
         ChangeKind::Created => "Created",
         ChangeKind::Edited => "Edited",
     };
-    let outcome = Outcome::Lines {
+    let remark = Remark::Lines {
         added: change.added,
         removed: change.removed,
     };
-    line(verb, code(&change.file), outcome)
+    line(verb, code(&change.file), remark)
 }
 
-fn line(verb: &'static str, subject: Subject, outcome: Outcome) -> Div {
+fn line(verb: &'static str, subject: Subject, remark: Remark) -> Div {
     let subject_area = div().flex_1().min_w_0().truncate();
     let line = labelled(verb).gap_2().child(match subject {
         Subject::Code(text) => subject_area
@@ -160,16 +165,16 @@ fn line(verb: &'static str, subject: Subject, outcome: Outcome) -> Div {
             .test_text(text),
         Subject::Words(text) => subject_area.child(text.clone()).test_text(text),
     });
-    match outcome {
-        Outcome::Unremarkable => line,
-        Outcome::Word(word) => line.child(
+    match remark {
+        Remark::Nothing => line,
+        Remark::Word(word) => line.child(
             div()
                 .flex_none()
                 .text_color(theme::ON_SURFACE_MUTED)
                 .child(word.clone())
                 .test_text(word),
         ),
-        Outcome::Lines { added, removed } => line
+        Remark::Lines { added, removed } => line
             .children((added > 0).then(|| lines(format!("+{added}"), theme::ADDED)))
             .children((removed > 0).then(|| lines(format!("−{removed}"), theme::REMOVED))),
     }
@@ -197,15 +202,22 @@ fn words(text: String) -> Subject {
     Subject::Words(text.into())
 }
 
-fn reading(look: &Look) -> &'static str {
-    if look.is_running() { "Reading" } else { "Read" }
+fn reading(state: LookState) -> &'static str {
+    match state {
+        LookState::Running => "Reading",
+        LookState::Waiting | LookState::Done | LookState::Unfinished { .. } => "Read",
+    }
 }
 
-fn searching(look: &Look) -> &'static str {
-    if look.is_running() {
-        "Searching"
-    } else {
-        "Searched"
+fn searching(state: LookState, targets: usize) -> &'static str {
+    match state {
+        LookState::Running => "Searching",
+        LookState::Waiting => "Search",
+        LookState::Unfinished {
+            targets: unfinished,
+            ..
+        } if unfinished == targets => "Search",
+        LookState::Done | LookState::Unfinished { .. } => "Searched",
     }
 }
 

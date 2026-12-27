@@ -5,7 +5,7 @@ use gpui_kit::{
     base::{SelectableText, TestTextExt},
     div, px,
 };
-use session_model::{Entry, Session, Status};
+use session_model::{Entry, Session};
 use std::sync::Arc;
 
 const NUMBER_WIDTH: Pixels = px(44.);
@@ -100,13 +100,15 @@ fn reply(text: impl IntoElement) -> Div {
 
 fn end(session: &Session) -> Div {
     let end = div().pb(TURN_SPACING);
-    in_column(match session.status() {
-        Status::Answering | Status::FollowingUp if session.approvals().is_empty() => end
-            .pl(NUMBER_WIDTH)
-            .pt(ENTRY_SPACING)
-            .child(activity::labelled("Working")),
-        Status::Answering | Status::FollowingUp | Status::Ready | Status::Ended { .. } => end,
-    })
+    in_column(
+        if session.is_in_a_turn() && session.approvals().is_empty() {
+            end.pl(NUMBER_WIDTH)
+                .pt(ENTRY_SPACING)
+                .child(activity::labelled("Working"))
+        } else {
+            end
+        },
+    )
 }
 
 fn space_between(earlier: Option<&Entry>, entry: &Entry) -> Pixels {
