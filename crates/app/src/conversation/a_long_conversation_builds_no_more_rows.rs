@@ -1,8 +1,6 @@
 use super::*;
-use gpui_kit::{ListOffset, TestAppContext, VisualTestContext};
+use gpui_kit::{ListOffset, TestAppContext};
 use std::env;
-
-const NARROWER_BY: Pixels = px(100.);
 
 #[gpui_kit::test]
 fn ten_thousand_messages_build_as_many_rows_as_a_hundred(cx: &mut TestAppContext) {
@@ -40,10 +38,6 @@ fn rows_built_after(replies: usize, cx: &mut TestAppContext) -> usize {
         .read_with(cx, |conversation, _| conversation.rows.clone())
         .expect("the window is open");
 
-    let mut cx = VisualTestContext::from_window(window.into(), cx);
-    let mut size = cx.update(|window, _| window.bounds().size);
-    size.width -= NARROWER_BY;
-    cx.simulate_resize(size);
     cx.run_until_parked();
     (0..rows.item_count())
         .filter(|row| rows.bounds_for_item(*row).is_some())

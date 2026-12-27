@@ -27,3 +27,14 @@ async fn each_step_shows_its_target_and_result(cx: &mut TestAppContext) {
     let ran = ["Ran", "npm run build"];
     wait_until_shown(&[&finished[..], &ran].concat(), window, cx).await;
 }
+
+#[gpui_kit::test]
+async fn a_redirected_write_names_the_file_that_changed(cx: &mut TestAppContext) {
+    let folder = Folder::new("redirected");
+    let window = start(cx);
+    open_folder(window, &folder, cx);
+
+    send("Write asked.md", window, cx);
+    let created = ["Write asked.md", "Created", "redirected.md", "+1"];
+    wait_until_shown(&created, window, cx).await;
+}

@@ -15,6 +15,8 @@ const BLOCKED: &str = r#"{"type":"system","subtype":"informational","content":"U
 const COMPACTED: &str = r#"{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":29652}}"#;
 const CLEARED: &str =
     r#"{"type":"conversation_reset","new_conversation_id":"2696fcf5","trigger":"clear"}"#;
+const REDIRECTED: &str =
+    r#"{"type":"create","filePath":"redirected.md","content":"one\n","structuredPatch":[]}"#;
 const HARMLESS_WARNING: &str = "Ignoring 1 permissions.allow entry from .claude/settings.json";
 const HALF_A_LINE: &str =
     r#"{"type":"system","subtype":"commands_changed","commands":[{"name":"dep"#;
@@ -78,6 +80,11 @@ fn answer(id: &str, request: &str) {
                 .map(|number: usize| format!("Paragraph {number}. {}", "word ".repeat(20)))
                 .collect();
             reply(&paragraphs.join(r"\n\n"));
+            finish(id);
+        }
+        ["Write", "asked.md"] => {
+            println!("{}", tool("write", "Write", r#"{"file_path":"asked.md"}"#));
+            println!("{}", tool_result("write", REDIRECTED));
             finish(id);
         }
         ["Start", "writing"] => {

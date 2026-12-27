@@ -37,10 +37,7 @@ impl Look {
     }
 
     pub(crate) fn end(&mut self, step: &Arc<str>, result: StepResult) {
-        let ended = self
-            .tries
-            .iter_mut()
-            .find(|tried| tried.step == *step && tried.state == StepState::Running);
+        let ended = self.tries.iter_mut().find(|tried| tried.step == *step);
         if let Some(ended) = ended {
             ended.state = StepState::Ended(result);
         }

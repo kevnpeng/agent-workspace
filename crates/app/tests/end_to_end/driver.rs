@@ -86,12 +86,16 @@ pub fn click(button: &'static str, window: AnyWindowHandle, cx: &mut TestAppCont
 }
 
 pub async fn wait_until_shown(expected: &[&str], window: AnyWindowHandle, cx: &mut TestAppContext) {
-    cx.wait_for(window, PATIENCE, |window, _| {
+    let deadline = Instant::now() + PATIENCE;
+    cx.wait_for(window, Duration::MAX, |window, _| {
         let shown = texts(window);
-        shown
-            .iter()
-            .map(|text| text.text())
-            .eq(expected.iter().copied())
+        let shown: Vec<_> = shown.iter().map(|text| text.text()).collect();
+        let is_shown = shown == expected;
+        assert!(
+            is_shown || Instant::now() < deadline,
+            "expected {expected:?}, but the window shows {shown:?}"
+        );
+        is_shown
     })
     .await;
 }
