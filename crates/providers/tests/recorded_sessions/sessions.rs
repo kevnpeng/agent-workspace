@@ -1,6 +1,8 @@
+mod starting;
+
 use crate::{
     cleaning::NO_ID,
-    player::{Cue, Response, Session},
+    player::{Cue, Earlier, Response, Session},
     scripted_api::{Conversation, PROJECT, Reply},
 };
 use serde_json::{Value, json};
@@ -21,6 +23,9 @@ pub fn all() -> Vec<Session> {
         stopping_a_command(),
         working_in_the_background(),
         asking_a_subagent(),
+        starting::working_with_earlier_permissions(),
+        starting::resuming_a_session(),
+        starting::resuming_a_lost_session(),
     ]
 }
 
@@ -51,6 +56,7 @@ fn changing_files() -> Session {
             Response::Answer(Answer::AllowForSession),
         )],
         expected: vec![
+            resumable(),
             Event::TurnStarted,
             started("write", Work::Write("notes.md".into())),
             Event::ApprovalRequested(Approval {
@@ -69,6 +75,7 @@ fn changing_files() -> Session {
             Event::Replied("The notes are ready.".into()),
             finished(StartedBy::User),
         ],
+        ..Session::default()
     }
 }
 
@@ -96,6 +103,7 @@ fn running_commands() -> Session {
             (Cue::Asked("failed"), Response::Answer(Answer::AllowOnce)),
         ],
         expected: vec![
+            resumable(),
             Event::TurnStarted,
             started("allowed", run("touch one")),
             asked(
@@ -124,6 +132,7 @@ fn running_commands() -> Session {
             Event::Replied("One command failed.".into()),
             finished(StartedBy::User),
         ],
+        ..Session::default()
     }
 }
 
@@ -137,11 +146,13 @@ fn stopping_a_reply() -> Session {
         ),
         responses: vec![(Cue::Writing, Response::StopTurn)],
         expected: vec![
+            resumable(),
             Event::TurnStarted,
             Event::Writing("Once upon a time".into()),
             Event::Replied("Once upon a time".into()),
             stopped(),
         ],
+        ..Session::default()
     }
 }
 
@@ -155,6 +166,7 @@ fn stopping_at_a_question() -> Session {
         ),
         responses: vec![(Cue::Asked("folder"), Response::StopTurn)],
         expected: vec![
+            resumable(),
             Event::TurnStarted,
             started("folder", run("mkdir one")),
             asked("folder", run("mkdir one"), Grant::Run("mkdir one *".into())),
@@ -162,6 +174,7 @@ fn stopping_at_a_question() -> Session {
             ended("folder", StepResult::Stopped),
             stopped(),
         ],
+        ..Session::default()
     }
 }
 
@@ -181,12 +194,14 @@ fn stopping_a_command() -> Session {
             ),
         ],
         expected: vec![
+            resumable(),
             Event::TurnStarted,
             started("serve", run(SERVE)),
             asked("serve", run(SERVE), Grant::ThisCommand(SERVE.into())),
             ended("serve", StepResult::Stopped),
             stopped(),
         ],
+        ..Session::default()
     }
 }
 
@@ -211,6 +226,7 @@ fn working_in_the_background() -> Session {
             (Cue::TurnEnded, Response::CreateFile("go")),
         ],
         expected: vec![
+            resumable(),
             Event::TurnStarted,
             started("build", run(BUILD)),
             Event::ApprovalRequested(Approval {
@@ -220,16 +236,20 @@ fn working_in_the_background() -> Session {
                 }],
                 ..approval("build", run(BUILD), Grant::ThisCommand(BUILD.into()))
             }),
+            Event::BackgroundTasks { running: 1 },
             Event::StepMovedToBackground { id: "build".into() },
             Event::Writing("The build is running.".into()),
             Event::Replied("The build is running.".into()),
             finished(StartedBy::User),
             ended("build", StepResult::Failed),
+            Event::BackgroundTasks { running: 0 },
+            resumable(),
             Event::TurnStarted,
             Event::Writing("The build failed.".into()),
             Event::Replied("The build failed.".into()),
             finished(StartedBy::Agent),
         ],
+        ..Session::default()
     }
 }
 
@@ -258,6 +278,7 @@ fn asking_a_subagent() -> Session {
         conversations,
         responses: vec![(Cue::Asked("folder"), Response::Answer(Answer::AllowOnce))],
         expected: vec![
+            resumable(),
             Event::TurnStarted,
             started("agent", Work::Delegate("Make a folder".into())),
             Event::ApprovalRequested(Approval {
@@ -270,6 +291,7 @@ fn asking_a_subagent() -> Session {
             Event::Replied("The subagent is done.".into()),
             finished(StartedBy::User),
         ],
+        ..Session::default()
     }
 }
 
@@ -279,6 +301,10 @@ fn conversation(opening: &'static str, replies: Vec<Reply>) -> Vec<Conversation>
 
 fn tool(id: &'static str, name: &'static str, input: Value) -> Reply {
     Reply::Tool { id, name, input }
+}
+
+fn resumable() -> Event {
+    Event::CanResume { from: NO_ID.into() }
 }
 
 fn finished(started_by: StartedBy) -> Event {

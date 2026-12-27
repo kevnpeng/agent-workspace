@@ -63,7 +63,10 @@ fn a_reply_or_a_step_never_disappears() {
 fn a_result_always_ends_the_turn() {
     for changed in changed_lines("result", &["/type"]) {
         assert!(
-            matches!(changed.events[..], [Event::TurnEnded { .. }]),
+            matches!(
+                changed.events[..],
+                [Event::TurnEnded { .. } | Event::ConversationLost { .. }]
+            ),
             "{} gives {:?}",
             changed.path,
             changed.events
@@ -149,6 +152,7 @@ fn unknown_results(entry: &Entry) -> usize {
         | Entry::Reply(_)
         | Entry::MemoryChange(_)
         | Entry::Stopped
+        | Entry::CutOff
         | Entry::Failure(_) => 0,
     }
 }
@@ -162,6 +166,7 @@ fn is_unfinished(entry: &Entry) -> bool {
         | Entry::Reply(_)
         | Entry::MemoryChange(_)
         | Entry::Stopped
+        | Entry::CutOff
         | Entry::Failure(_) => false,
     }
 }

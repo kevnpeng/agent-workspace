@@ -3,7 +3,8 @@ use super::{
     messages::{
         Assistant, BackgroundEnd, BackgroundStatus, Block, Decision, Delta, EndOfTurn, IsError,
         Message, NotRun, Origin, Partial, PartialEvent, Question, Request, ResultBlock,
-        ResultContent, ResultMeta, System, TurnResult, Unreadable, UnreadableType, User,
+        ResultContent, ResultMeta, StartupFailure, System, TurnResult, Unreadable, UnreadableType,
+        User,
     },
     tools::{self, ProjectFolder},
 };
@@ -17,6 +18,8 @@ const UNREADABLE_APPROVAL: &str =
 const UNREADABLE_REPLY: &str = "Marimba couldn't read part of this reply.";
 const UNREADABLE_RESULT: &str = "Marimba couldn't read how this turn ended.";
 
+const LOST: &str = "Claude Code no longer has this conversation. Send the message again to go on, but Claude won't remember anything above it.";
+
 const REPEATED_REQUEST: &str = "\n\nOriginal prompt:";
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -27,7 +30,7 @@ pub struct Received {
 
 pub fn receive(line: &str, folder: &ProjectFolder) -> Received {
     let events = match serde_json::from_str(line) {
-        Ok(Message::System(system)) => system.into_event().into_iter().collect(),
+        Ok(Message::System(system)) => system.into_events(),
         Ok(Message::Assistant(assistant)) => assistant.into_events(folder),
         Ok(Message::User(user)) => user.into_events(folder),
         Ok(Message::StreamEvent(partial)) => partial.into_event().into_iter().collect(),
@@ -92,16 +95,23 @@ impl Question {
 }
 
 impl System {
-    fn into_event(self) -> Option<Event> {
+    fn into_events(self) -> Vec<Event> {
         match self {
-            Self::Init => Some(Event::TurnStarted),
+            Self::Init { session_id } => session_id
+                .map(|id| Event::CanResume { from: id.into() })
+                .into_iter()
+                .chain([Event::TurnStarted])
+                .collect(),
+            Self::BackgroundTasksChanged { tasks } => vec![Event::BackgroundTasks {
+                running: tasks.len(),
+            }],
             Self::Informational {
                 content,
                 prevent_continuation: true,
-            } => Some(Event::Failed(without_the_request(&content).into())),
-            Self::TaskNotification(end) => end.into_event(),
-            Self::CompactBoundary => Some(Event::MemoryChanged(MemoryChange::Compacted)),
-            Self::Informational { .. } | Self::Other => None,
+            } => vec![Event::Failed(without_the_request(&content).into())],
+            Self::TaskNotification(end) => end.into_event().into_iter().collect(),
+            Self::CompactBoundary => vec![Event::MemoryChanged(MemoryChange::Compacted)],
+            Self::Informational { .. } | Self::Other => Vec::new(),
         }
     }
 }
@@ -215,6 +225,15 @@ impl Assistant {
 
 impl TurnResult {
     fn event(&self) -> Event {
+        match self.startup_failure_reason {
+            Some(StartupFailure::ResumeTargetNotFound) => Event::ConversationLost {
+                reason: LOST.into(),
+            },
+            Some(StartupFailure::Other) | None => self.end_of_turn(),
+        }
+    }
+
+    fn end_of_turn(&self) -> Event {
         let started_by = match (&self.user_message_uuid, &self.origin) {
             (Some(_), _) | (None, Some(Origin::Human) | None) => StartedBy::User,
             (None, Some(Origin::Other)) => StartedBy::Agent,

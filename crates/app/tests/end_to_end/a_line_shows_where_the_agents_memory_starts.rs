@@ -6,7 +6,7 @@ async fn clearing_and_compacting_keep_the_conversation_and_say_what_is_lost(
     cx: &mut TestAppContext,
 ) {
     let folder = Folder::new("memory");
-    let window = start(cx);
+    let window = start(&folder, cx);
     open_folder(window, &folder, cx);
 
     send("Say hello", window, cx);

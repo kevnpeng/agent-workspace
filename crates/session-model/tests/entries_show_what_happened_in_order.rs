@@ -25,24 +25,21 @@ fn unfinished_text_is_kept_when_a_turn_is_cut_short() {
         started_by: StartedBy::User,
         outcome: Outcome::Failed("The connection dropped.".into()),
     };
-    let stopped = Event::SessionEnded {
+    let stopped = Event::AgentStopped {
         reason: "It stopped.".into(),
     };
     for (event, failure) in [
-        (
-            cut_short,
-            Some(Entry::Failure("The connection dropped.".into())),
-        ),
-        (stopped, None),
+        (cut_short, "The connection dropped."),
+        (stopped, "It stopped."),
     ] {
         let mut session = Session::start("one".into());
         session.apply(writing("Half a rep"));
         assert_eq!(session.apply(event), 1);
-        let kept: Vec<_> = [Entry::Reply("Half a rep".into())]
-            .into_iter()
-            .chain(failure)
-            .collect();
-        assert_eq!(session.entries()[1..], kept);
+        let kept = Entry::Reply("Half a rep".into());
+        assert_eq!(
+            session.entries()[1..],
+            [kept, Entry::Failure(failure.into())]
+        );
     }
 }
 
@@ -199,7 +196,7 @@ fn a_late_result_replaces_an_unknown_one() {
         session.apply(missed);
         assert_eq!(session.apply(ended("a", StepResult::Failed)), 1);
         session.apply(ended("a", StepResult::Done));
-        session.apply(Event::SessionEnded {
+        session.apply(Event::AgentStopped {
             reason: "It stopped.".into(),
         });
         assert_eq!(
@@ -210,12 +207,12 @@ fn a_late_result_replaces_an_unknown_one() {
 }
 
 #[test]
-fn an_unknown_result_stays_unknown_when_the_session_ends() {
+fn an_unknown_result_stays_unknown_when_the_agent_stops() {
     let command = Work::Run("npm test".into());
     let mut session = Session::start("one".into());
     session.apply(started("a", Action::Work(command.clone())));
     session.apply(turn_finished());
-    session.apply(Event::SessionEnded {
+    session.apply(Event::AgentStopped {
         reason: "It stopped.".into(),
     });
     assert_eq!(
@@ -245,16 +242,16 @@ fn an_edit_becomes_what_it_changed() {
 }
 
 #[test]
-fn steps_stop_when_the_session_does() {
+fn steps_stop_when_the_agent_does() {
     let command = Work::Run("npm test".into());
     let mut session = Session::start("one".into());
     session.apply(started("a", Action::Work(command.clone())));
     session.apply(started("b", read("deliver.ts")));
-    let changed = session.apply(Event::SessionEnded {
+    let changed = session.apply(Event::AgentStopped {
         reason: "It stopped.".into(),
     });
     assert_eq!(changed, 1);
-    let [_, stopped, Entry::Look(look)] = session.entries() else {
+    let [_, stopped, Entry::Look(look), Entry::Failure(_)] = session.entries() else {
         panic!("{:?}", session.entries());
     };
     assert_eq!(

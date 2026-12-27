@@ -1,0 +1,29 @@
+use crate::entry::Entry;
+use alloc::{collections::BTreeMap, sync::Arc, vec::Vec};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Progress {
+    pub resume_from: Option<Arc<str>>,
+    pub in_a_turn: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SavedSession {
+    pub progress: Progress,
+    pub requests: usize,
+    pub first_loaded: usize,
+    pub latest: Vec<Entry>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Unsaved {
+    pub progress: Progress,
+    pub entries: BTreeMap<usize, Entry>,
+}
+
+impl Unsaved {
+    pub fn update(&mut self, newer: Self) {
+        self.progress = newer.progress;
+        self.entries.extend(newer.entries);
+    }
+}

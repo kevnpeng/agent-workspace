@@ -1,13 +1,20 @@
 use crate::driver::{
-    Folder, click, open_folder, send, start, start_with, wait_until, wait_until_shown,
+    Folder, open_folder, press, send, shown, start, start_with, type_message, unsent_message,
+    wait_until, wait_until_shown,
 };
 use gpui_kit::TestAppContext;
-use std::fs;
+use std::{fs, process::Command};
+
+const CRASHED: [&str; 3] = [
+    "Crash",
+    "Failed",
+    "Claude Code stopped unexpectedly (exit status: 1). Its last warning or error was: Out of memory",
+];
 
 #[gpui_kit::test]
 async fn a_failed_turn_can_be_followed_by_another(cx: &mut TestAppContext) {
     let folder = Folder::new("failed");
-    let window = start(cx);
+    let window = start(&folder, cx);
     open_folder(window, &folder, cx);
 
     send("Fail", window, cx);
@@ -24,25 +31,72 @@ async fn a_failed_turn_can_be_followed_by_another(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-async fn a_crash_ends_the_session_and_offers_a_new_one(cx: &mut TestAppContext) {
+async fn a_session_carries_on_after_a_crash(cx: &mut TestAppContext) {
     let folder = Folder::new("crashed");
-    let window = start(cx);
+    let window = start(&folder, cx);
     open_folder(window, &folder, cx);
 
     send("Crash", window, cx);
-    let reason = "Claude Code stopped unexpectedly (exit status: 1). Its last warning or error was: Out of memory";
-    wait_until_shown(&["Crash", reason, "New session"], window, cx).await;
+    wait_until_shown(&CRASHED, window, cx).await;
+    assert_eq!(unsent_message(window, cx), "");
 
-    click("new-session", window, cx);
-    wait_until_shown(&[], window, cx).await;
-    send("Say hello", window, cx);
-    wait_until_shown(&["Say hello", "Hello."], window, cx).await;
+    send("Repeat what I said", window, cx);
+    let answered = ["Repeat what I said", "Crash."];
+    wait_until_shown(&[&CRASHED[..], &answered].concat(), window, cx).await;
+}
+
+#[gpui_kit::test]
+async fn a_session_the_agent_lost_goes_on_without_its_memory(cx: &mut TestAppContext) {
+    let folder = Folder::new("lost");
+    let window = start(&folder, cx);
+    open_folder(window, &folder, cx);
+    send("Crash", window, cx);
+    wait_until_shown(&CRASHED, window, cx).await;
+    let agent = fs::read_to_string(folder.path().join("process-id")).expect("the agent started");
+    fs::remove_file(folder.path().join(format!("claude-{agent}"))).expect("it kept the session");
+
+    send("Repeat what I said", window, cx);
+    let lost = [
+        "Repeat what I said",
+        "Failed",
+        "Claude Code no longer has this conversation. Send the message again to go on, but Claude won't remember anything above it.",
+    ];
+    wait_until_shown(&[&CRASHED[..], &lost].concat(), window, cx).await;
+    assert_eq!(unsent_message(window, cx), "Repeat what I said");
+
+    press("enter", window, cx);
+    let answered = ["Repeat what I said", "Nothing."];
+    let expected = [&CRASHED[..], &lost, &answered].concat();
+    wait_until_shown(&expected, window, cx).await;
+}
+
+#[gpui_kit::test]
+fn a_message_that_comes_back_does_not_replace_a_newer_one(cx: &mut TestAppContext) {
+    let folder = Folder::new("came-back");
+    let window = start(&folder, cx);
+    open_folder(window, &folder, cx);
+    send("Take a while", window, cx);
+    type_message("Say hello", window, cx);
+    let process_id = folder.path().join("process-id");
+    wait_until("the agent never started", || {
+        fs::read_to_string(&process_id).is_ok_and(|id| !id.is_empty())
+    });
+    let agent = fs::read_to_string(process_id).expect("the agent started");
+    Command::new("kill")
+        .args(["-KILL", &agent])
+        .status()
+        .expect("kill runs");
+    wait_until("the failure never showed", || {
+        cx.run_until_parked();
+        shown(window, cx).contains(&"Failed".into())
+    });
+    assert_eq!(unsent_message(window, cx), "Say hello");
 }
 
 #[gpui_kit::test]
 async fn the_last_replies_show_before_the_agent_exits(cx: &mut TestAppContext) {
     let folder = Folder::new("exiting");
-    let window = start(cx);
+    let window = start(&folder, cx);
     open_folder(window, &folder, cx);
 
     send("Stop answering", window, cx);
@@ -57,29 +111,24 @@ async fn the_last_replies_show_before_the_agent_exits(cx: &mut TestAppContext) {
 
     fs::write(folder.path().join("finish-exiting"), "").expect("the folder is writable");
     let reason = "Claude Code stopped unexpectedly (exit status: 1).";
-    wait_until_shown(
-        &[&answered[..], &[reason, "New session"]].concat(),
-        window,
-        cx,
-    )
-    .await;
+    wait_until_shown(&[&answered[..], &["Failed", reason]].concat(), window, cx).await;
 }
 
 #[gpui_kit::test]
 async fn an_old_warning_is_not_blamed_for_a_kill(cx: &mut TestAppContext) {
     let folder = Folder::new("killed");
-    let window = start(cx);
+    let window = start(&folder, cx);
     open_folder(window, &folder, cx);
 
     send("Get killed", window, cx);
     let reason = "Claude Code stopped unexpectedly (signal: 9 (SIGKILL)). Its last warning or error was: Ignoring 1 permissions.allow entry from .claude/settings.json";
-    wait_until_shown(&["Get killed", reason, "New session"], window, cx).await;
+    wait_until_shown(&["Get killed", "Failed", reason], window, cx).await;
 }
 
 #[gpui_kit::test]
 async fn a_message_a_hook_blocks_says_why(cx: &mut TestAppContext) {
     let folder = Folder::new("blocked");
-    let window = start(cx);
+    let window = start(&folder, cx);
     open_folder(window, &folder, cx);
 
     send("Skip the ticket", window, cx);
@@ -102,18 +151,19 @@ async fn a_message_a_hook_blocks_says_why(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn a_missing_agent_says_how_to_get_it(cx: &mut TestAppContext) {
     let folder = Folder::new("missing");
-    let window = start_with(folder.path().join("not-installed"), None, cx);
+    let window = start_with(folder.path().join("not-installed"), None, &folder, cx);
     open_folder(window, &folder, cx);
 
     send("Say hello", window, cx);
     let advice = "Marimba couldn't find Claude Code. Install it, and check that `claude` runs in a terminal.";
-    wait_until_shown(&["Say hello", advice, "New session"], window, cx).await;
+    wait_until_shown(&["Say hello", "Failed", advice], window, cx).await;
+    assert_eq!(unsent_message(window, cx), "Say hello");
 }
 
 #[gpui_kit::test]
 async fn a_folder_that_was_deleted_is_named(cx: &mut TestAppContext) {
     let folder = Folder::new("deleted");
-    let window = start(cx);
+    let window = start(&folder, cx);
     open_folder(window, &folder, cx);
     fs::remove_dir(folder.path()).expect("the folder is empty");
 
@@ -122,5 +172,6 @@ async fn a_folder_that_was_deleted_is_named(cx: &mut TestAppContext) {
         "The folder {} isn't there any more.",
         folder.path().display()
     );
-    wait_until_shown(&["Say hello", &reason, "New session"], window, cx).await;
+    wait_until_shown(&["Say hello", "Failed", &reason], window, cx).await;
+    assert_eq!(unsent_message(window, cx), "Say hello");
 }

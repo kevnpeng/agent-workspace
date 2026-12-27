@@ -13,6 +13,7 @@ pub enum Entry {
     Step(Step),
     MemoryChange(MemoryChange),
     Stopped,
+    CutOff,
     Failure(Arc<str>),
 }
 
@@ -40,23 +41,54 @@ pub enum Problem {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Try {
-    step: Arc<str>,
+    step: Option<Arc<str>>,
     target: Target,
     state: StepState,
 }
 
+impl Entry {
+    pub(crate) fn change_step(&mut self, id: &Arc<str>, state: StepState) {
+        match self {
+            Self::Look(look) => look.change(id, state),
+            Self::Step(step) => step.state = state,
+            Self::Request { .. }
+            | Self::Writing(_)
+            | Self::Reply(_)
+            | Self::MemoryChange(_)
+            | Self::Stopped
+            | Self::CutOff
+            | Self::Failure(_) => unreachable!("only a step or a look is recorded as running"),
+        }
+    }
+}
+
 impl Look {
+    pub fn restore(tries: impl IntoIterator<Item = (Target, StepResult)>) -> Self {
+        let tries = tries.into_iter().map(|(target, result)| Try {
+            step: None,
+            target,
+            state: StepState::Ended(result),
+        });
+        Self {
+            tries: tries.collect(),
+        }
+    }
+
+    pub fn tries(&self) -> impl Iterator<Item = (&Target, &StepState)> {
+        self.tries.iter().map(|tried| (&tried.target, &tried.state))
+    }
+
     pub(crate) fn start(&mut self, step: Arc<str>, target: Target) {
         self.tries.push(Try {
-            step,
+            step: Some(step),
             target,
             state: StepState::Running,
         });
     }
 
-    pub(crate) fn change(&mut self, step: &Arc<str>, state: StepState) {
-        let latest = self.tries.iter_mut().rfind(|tried| tried.step == *step);
-        if let Some(latest) = latest {
+    fn change(&mut self, step: &Arc<str>, state: StepState) {
+        let mut latest_first = self.tries.iter_mut().rev();
+        if let Some(latest) = latest_first.find(|tried| tried.step.as_ref() == Some(step)) {
             latest.state = state;
         }
     }

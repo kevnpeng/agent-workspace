@@ -24,9 +24,13 @@ pub(crate) enum Instruction {
 }
 
 pub(crate) fn connect(
+    request: Arc<str>,
     run: impl FnOnce(mpsc::Receiver<Instruction>, Arc<Notify>, Outbox) -> JoinHandle<()>,
 ) -> (Agent, Events) {
     let (instructions, unsent) = mpsc::channel(MOST_UNSENT);
+    instructions
+        .try_send(Instruction::Send(request))
+        .expect("a new agent has nothing unsent");
     let (outbox, events) = Outbox::new();
     let stop_turn = Arc::new(Notify::new());
     let process = run(unsent, stop_turn.clone(), outbox);
@@ -68,5 +72,25 @@ impl Line<'_> {
 impl Events {
     pub async fn next(&mut self) -> Option<Vec<Event>> {
         self.0.recv().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::runtime::Builder;
+
+    #[test]
+    fn an_agent_that_stops_at_once_was_still_given_its_first_message() {
+        let runtime = Builder::new_current_thread()
+            .build()
+            .expect("the runtime starts");
+        let mut received = None;
+        let (agent, _events) = connect("hello".into(), |mut unsent, _, _| {
+            received = unsent.try_recv().ok();
+            runtime.spawn(async {})
+        });
+        assert!(matches!(received, Some(Instruction::Send(request)) if *request == *"hello"));
+        assert!(agent.free_line().is_none());
     }
 }

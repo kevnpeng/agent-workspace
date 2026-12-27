@@ -1,7 +1,8 @@
 use session_model::{
     Action, Answer, Approval, AskedBy, Entry, Event, LookState, MemoryChange, Outcome, Problem,
-    Session, StartedBy, Status, StepResult, StepState, Target, Work,
+    Session, StartedBy, StepResult, StepState, Target, Work,
 };
+use std::collections::BTreeMap;
 
 const LONGEST_SEQUENCE: usize = 4;
 const STEP: &str = "a";
@@ -29,6 +30,8 @@ macro_rules! events_of_every_kind {
 }
 
 events_of_every_kind! {
+    Event::CanResume { .. } => [Event::CanResume { from: "agent-1".into() }],
+    Event::BackgroundTasks { .. } => [Event::BackgroundTasks { running: 1 }],
     Event::TurnStarted => [Event::TurnStarted],
     Event::Writing(_) => [Event::Writing("Hel".into())],
     Event::Replied(_) => [Event::Replied("Hello.".into())],
@@ -50,7 +53,8 @@ events_of_every_kind! {
         turn_ended(StartedBy::User, Outcome::Stopped),
         turn_ended(StartedBy::Agent, Outcome::Failed("It's busy.".into()))
     ],
-    Event::SessionEnded { .. } => [Event::SessionEnded { reason: "It crashed.".into() }],
+    Event::ConversationLost { .. } => [Event::ConversationLost { reason: "It is gone.".into() }],
+    Event::AgentStopped { .. } => [Event::AgentStopped { reason: "It crashed.".into() }],
 }
 
 #[test]
@@ -86,17 +90,19 @@ fn any_order_of_events_keeps_the_session_consistent() {
 fn problem_after(sequence: &[&Move]) -> Option<&'static str> {
     let (last, earlier) = sequence.split_last()?;
     let mut session = Session::start("one".into());
+    let mut saved = BTreeMap::new();
     for earlier in earlier {
         play(earlier, &mut session);
+        save(&mut session, &mut saved);
     }
     let before = session.entries().to_vec();
     let approvals_before = session.approvals().to_vec();
     let reported = play(last, &mut session);
+    save(&mut session, &mut saved);
 
     let entries = session.entries();
     let approvals = session.approvals();
     let first_changed = first_difference(&before, entries);
-    let has_ended = matches!(session.status(), Status::Ended { .. });
     let ends_every_step =
         ends_a_turn(last) && !earlier.iter().any(|earlier| moves_to_background(earlier));
     let (latest, settled) = entries.split_last()?;
@@ -114,8 +120,18 @@ fn problem_after(sequence: &[&Move]) -> Option<&'static str> {
             "text is still being written after its turn",
         ),
         (
-            has_ended && entries.iter().any(is_unfinished),
-            "an entry is unfinished in a session that has ended",
+            stops_the_agent(last) && entries.iter().any(is_unfinished),
+            "an entry is unfinished after its agent stopped",
+        ),
+        (
+            session.is_idle() && (entries.iter().any(is_in_progress) || !approvals.is_empty()),
+            "an agent with work left looks idle",
+        ),
+        (
+            entries.iter().enumerate().any(|(position, entry)| {
+                !is_being_written(entry) && saved.get(&position) != Some(entry)
+            }),
+            "a change was never handed over to be saved",
         ),
         (
             approvals.is_empty() && entries.iter().any(is_waiting),
@@ -132,7 +148,7 @@ fn problem_after(sequence: &[&Move]) -> Option<&'static str> {
         ),
         (
             approvals.iter().any(|approval| outdates(last, approval)),
-            "the end of a step or session left its approval waiting",
+            "the end of a step or agent left its approval waiting",
         ),
         (
             ends_every_step && entries.iter().any(is_unfinished),
@@ -165,6 +181,16 @@ fn play(next: &Move, session: &mut Session) -> Option<usize> {
     }
 }
 
+fn save(session: &mut Session, saved: &mut BTreeMap<usize, Entry>) {
+    if let Some(unsaved) = session.take_unsaved() {
+        assert!(
+            !unsaved.entries.values().any(is_being_written),
+            "writing is handed over"
+        );
+        saved.extend(unsaved.entries);
+    }
+}
+
 fn first_difference(before: &[Entry], after: &[Entry]) -> Option<usize> {
     let shared = before.len().min(after.len());
     (0..shared)
@@ -182,6 +208,13 @@ fn finished_entry_changed(before: &[Entry], after: &[Entry], last: &Move) -> boo
         let can_be_corrected = gives_a_result && is_unknown(entry);
         !can_grow && !can_be_corrected && !is_unfinished(entry) && after.get(index) != Some(entry)
     }) || after.len() < before.len()
+}
+
+fn stops_the_agent(last: &Move) -> bool {
+    matches!(
+        last,
+        Move::Apply(Event::AgentStopped { .. } | Event::ConversationLost { .. })
+    )
 }
 
 fn is_being_written(entry: &Entry) -> bool {
@@ -203,8 +236,13 @@ fn is_unfinished(entry: &Entry) -> bool {
         | Entry::Reply(_)
         | Entry::MemoryChange(_)
         | Entry::Stopped
+        | Entry::CutOff
         | Entry::Failure(_) => false,
     }
+}
+
+fn is_in_progress(entry: &Entry) -> bool {
+    is_unfinished(entry) && !is_being_written(entry)
 }
 
 fn is_unknown(entry: &Entry) -> bool {
@@ -222,6 +260,7 @@ fn is_unknown(entry: &Entry) -> bool {
         | Entry::Reply(_)
         | Entry::MemoryChange(_)
         | Entry::Stopped
+        | Entry::CutOff
         | Entry::Failure(_) => false,
     }
 }
@@ -235,6 +274,7 @@ fn is_waiting(entry: &Entry) -> bool {
         | Entry::Reply(_)
         | Entry::MemoryChange(_)
         | Entry::Stopped
+        | Entry::CutOff
         | Entry::Failure(_) => false,
     }
 }
@@ -273,8 +313,7 @@ fn outdates(last: &Move, approval: &Approval) -> bool {
         Move::Apply(Event::StepEnded { id, .. } | Event::StepMovedToBackground { id }) => {
             approval.step == *id
         }
-        Move::Apply(Event::SessionEnded { .. }) => true,
-        Move::Send | Move::AnswerApproval(_) | Move::Apply(_) => false,
+        Move::Send | Move::AnswerApproval(_) | Move::Apply(_) => stops_the_agent(last),
     }
 }
 

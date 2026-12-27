@@ -5,48 +5,56 @@ mod approval;
 mod formatted_replies;
 mod message_box;
 mod rows;
+mod running_agent;
+mod saving;
 
 use crate::{
     button,
     theme::{self, TypographyExt},
 };
+use agent_core::{SessionId, Storage};
 use formatted_replies::FormattedReplies;
 use gpui_kit::{
     App, Context, Div, Entity, FollowMode, IntoElement, ListAlignment, ListState, ParentElement,
-    Pixels, Render, SharedString, Styled, Subscription, Task, Window,
+    Pixels, Render, SharedString, Styled, Subscription, Window,
     base::input::{InputEvent, TextareaState},
     div, list, px,
 };
-use providers::{Agent, Events, Provider};
-use session_model::{Answer, Event, Session, Status};
-use std::{future::Future, mem, path::PathBuf, rc::Rc, sync::Arc};
+use providers::Provider;
+use running_agent::RunningAgent;
+use saving::OlderEntries;
+use session_model::{Answer, Event, Session};
+use std::{
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+};
 
 const COLUMN_WIDTH: Pixels = px(780.);
 const DRAWN_BEYOND_THE_EDGES: Pixels = px(400.);
 
 pub struct Conversation {
     provider: Rc<Provider>,
+    storage: Storage,
     folder: PathBuf,
     message: Entity<TextareaState>,
     rows: ListState,
-    stage: Stage,
+    id: SessionId,
+    session: Session,
+    replies: FormattedReplies,
+    agent: Option<RunningAgent>,
+    older: OlderEntries,
+    is_writing: bool,
+    storage_problem: Option<Arc<str>>,
     _subscriptions: [Subscription; 2],
-}
-
-enum Stage {
-    Unstarted,
-    Started {
-        session: Session,
-        replies: FormattedReplies,
-        agent: Agent,
-        _listening: Task<()>,
-    },
 }
 
 impl Conversation {
     pub fn new(
         provider: Rc<Provider>,
+        storage: Storage,
         folder: PathBuf,
+        (id, session): (SessionId, Session),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -57,30 +65,53 @@ impl Conversation {
                     conversation.send(window, cx);
                 }
             }),
-            cx.on_app_quit(|conversation, _| conversation.stop()),
+            cx.on_app_quit(Self::close),
         ];
-        let rows = ListState::new(0, ListAlignment::Top, DRAWN_BEYOND_THE_EDGES);
+        let rows = ListState::new(
+            rows::count(&session),
+            ListAlignment::Top,
+            DRAWN_BEYOND_THE_EDGES,
+        );
+        rows.set_follow_mode(FollowMode::Tail);
         let conversation = cx.weak_entity();
         rows.set_item_measurement_readiness(move |index, cx| {
             conversation
                 .upgrade()
                 .is_none_or(|conversation| conversation.read(cx).has_its_full_height(index, cx))
         });
-        Self {
+        let mut conversation = Self {
             provider,
+            storage,
             folder,
             message,
             rows,
-            stage: Stage::Unstarted,
+            id,
+            session,
+            replies: FormattedReplies::default(),
+            agent: None,
+            older: OlderEntries::NotLoading,
+            is_writing: false,
+            storage_problem: None,
             _subscriptions: subscriptions,
-        }
+        };
+        conversation.save(cx);
+        conversation
     }
 
-    pub fn is_unstarted(&self) -> bool {
-        match self.stage {
-            Stage::Unstarted => true,
-            Stage::Started { .. } => false,
-        }
+    pub fn is_idle(&self) -> bool {
+        self.session.is_idle()
+    }
+
+    pub fn is_in_a_turn(&self) -> bool {
+        self.session.is_in_a_turn()
+    }
+
+    pub fn draft(&self, cx: &App) -> SharedString {
+        self.message.read(cx).value()
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.folder
     }
 
     pub fn folder_name(&self) -> SharedString {
@@ -97,48 +128,33 @@ impl Conversation {
         if request.is_empty() {
             return;
         }
-        match &mut self.stage {
-            Stage::Unstarted => {
-                let (agent, events) = self.provider.start(self.folder.clone(), request.clone());
-                let session = Session::start(request);
-                self.rows.reset(rows::count(&session));
-                self.stage = Stage::Started {
-                    session,
-                    replies: FormattedReplies::default(),
-                    agent,
-                    _listening: Self::listen(events, cx),
-                };
+        let next = self.session.entries().len();
+        if let Some(running) = &self.agent {
+            let Some(line) = running.agent.free_line() else {
+                return;
+            };
+            if self.session.send(request.clone()).is_err() {
+                return;
             }
-            Stage::Started { session, agent, .. } => {
-                let Some(line) = agent.free_line() else {
-                    return;
-                };
-                let next = session.entries().len();
-                if session.send(request.clone()).is_err() {
-                    return;
-                }
-                line.send(request);
-                self.rows.splice(next..next + 1, 2);
+            line.send(request);
+        } else {
+            if self.session.send(request.clone()).is_err() {
+                return;
             }
+            self.agent = Some(self.start_agent(request, window, cx));
         }
+        self.rows.splice(next..next + 1, 2);
         self.rows.set_follow_mode(FollowMode::Tail);
         self.message
             .update(cx, |message, cx| message.set_value("", window, cx));
-        cx.notify();
-    }
-
-    pub fn is_in_a_turn(&self) -> bool {
-        match &self.stage {
-            Stage::Unstarted => false,
-            Stage::Started { session, .. } => session.is_in_a_turn(),
-        }
+        self.session_changed(cx);
     }
 
     pub fn stop_turn(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Stage::Started { session, agent, .. } = &self.stage
-            && session.is_in_a_turn()
+        if let Some(running) = &self.agent
+            && self.session.is_in_a_turn()
         {
-            agent.stop_turn();
+            running.agent.stop_turn();
         }
         self.focus_message(window, cx);
     }
@@ -150,14 +166,19 @@ impl Conversation {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Stage::Started { session, agent, .. } = &mut self.stage
-            && let Some(line) = agent.free_line()
-            && let Some(approval) = session.answer(approval, answer)
-        {
-            line.answer(approval, answer);
-            cx.notify();
-        }
         self.focus_message(window, cx);
+        let Some(line) = self
+            .agent
+            .as_ref()
+            .and_then(|running| running.agent.free_line())
+        else {
+            return;
+        };
+        let Some(approval) = self.session.answer(approval, answer) else {
+            return;
+        };
+        line.answer(approval, answer);
+        self.session_changed(cx);
     }
 
     fn focus_message(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -165,62 +186,50 @@ impl Conversation {
             .update(cx, |message, cx| message.focus(window, cx));
     }
 
-    fn listen(mut events: Events, cx: &mut Context<Self>) -> Task<()> {
-        cx.spawn(async move |conversation, cx| {
-            while let Some(news) = events.next().await {
-                conversation
-                    .update(cx, |conversation, cx| {
-                        conversation.show(news);
-                        cx.notify();
-                    })
-                    .ok();
-            }
-        })
-    }
-
-    fn show(&mut self, news: Vec<Event>) {
-        let Stage::Started { session, .. } = &mut self.stage else {
-            return;
-        };
-        let entries_before = session.entries().len();
+    fn show(&mut self, news: Vec<Event>, window: &mut Window, cx: &mut Context<Self>) {
+        if news.iter().any(Event::ends_the_agent) {
+            self.agent = None;
+        }
+        let entries_before = self.session.entries().len();
         let first_changed = news
             .into_iter()
-            .map(|event| session.apply(event))
+            .map(|event| self.session.apply(event))
             .fold(entries_before, usize::min);
-        let new_entries = session.entries().len() - entries_before;
+        let new_entries = self.session.entries().len() - entries_before;
         self.rows
             .splice(entries_before..entries_before, new_entries);
         self.rows
-            .remeasure_items(first_changed..rows::count(session));
-    }
-
-    fn has_its_full_height(&self, row: usize, cx: &App) -> bool {
-        match &self.stage {
-            Stage::Unstarted => true,
-            Stage::Started { replies, .. } => replies.is_formatted(row, cx),
+            .remeasure_items(first_changed..rows::count(&self.session));
+        if let Some(request) = self.session.take_undelivered() {
+            self.write_draft(&request, window, cx);
         }
+        self.session_changed(cx);
     }
 
-    fn start_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.stage = Stage::Unstarted;
-        self.rows.reset(0);
-        self.focus_message(window, cx);
+    fn session_changed(&mut self, cx: &mut Context<Self>) {
+        self.rest_once_idle(cx);
+        self.save(cx);
         cx.notify();
     }
 
-    fn stop(&mut self) -> impl Future<Output = ()> + use<> {
-        let stopping = match mem::replace(&mut self.stage, Stage::Unstarted) {
-            Stage::Unstarted => None,
-            Stage::Started { agent, .. } => Some(agent.stop()),
-        };
-        async {
-            if let Some(stopping) = stopping {
-                stopping.await;
+    pub fn write_draft(&self, draft: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.message.update(cx, |message, cx| {
+            if message.value().trim().is_empty() {
+                message.set_value(draft.to_owned(), window, cx);
             }
-        }
+        });
     }
 
-    fn render_message_box(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn has_its_full_height(&self, row: usize, cx: &App) -> bool {
+        self.replies
+            .is_formatted(self.session.first_loaded() + row, cx)
+    }
+
+    fn render_message_box(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let button = if self.is_in_a_turn() {
             let stop = cx.listener(|conversation, _, window, cx| {
                 conversation.stop_turn(window, cx);
@@ -231,14 +240,21 @@ impl Conversation {
             let send = cx.listener(|conversation, _, window, cx| conversation.send(window, cx));
             message_box::send_button(has_text).on_click(send)
         };
-        message_box::message_box(&self.message, self.render_approval(window, cx), button)
+        let problems = self.problems().enumerate().map(|(index, problem)| {
+            div()
+                .pb_2()
+                .typography(theme::BODY)
+                .child(rows::text(("storage-problem", index), problem))
+        });
+        div().children(problems).child(message_box::message_box(
+            &self.message,
+            self.render_approval(window, cx),
+            button,
+        ))
     }
 
     fn render_approval(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
-        let Stage::Started { session, .. } = &self.stage else {
-            return None;
-        };
-        let (first, others) = session.approvals().split_first()?;
+        let (first, others) = self.session.approvals().split_first()?;
         let id = first.id.clone();
         let conversation = cx.entity();
         Some(approval::approval(
@@ -257,41 +273,21 @@ impl Conversation {
 
 impl Render for Conversation {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let footer = match &self.stage {
-            Stage::Unstarted => self.render_message_box(window, cx).into_any_element(),
-            Stage::Started { session, .. } => match session.status() {
-                Status::Ready | Status::Answering | Status::FollowingUp => {
-                    self.render_message_box(window, cx).into_any_element()
-                }
-                Status::Ended { reason } => {
-                    let start_again = cx.listener(|conversation, _, window, cx| {
-                        conversation.start_again(window, cx);
-                    });
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(theme::SPACING_MD)
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .typography(theme::BODY)
-                                .child(rows::text("why-it-ended", reason)),
-                        )
-                        .child(
-                            button::secondary("new-session", "New session").on_click(start_again),
-                        )
-                        .into_any_element()
-                }
-            },
-        };
+        let footer = self.render_message_box(window, cx);
         let rows = list(
             self.rows.clone(),
-            cx.processor(|conversation, index, _, cx| match &mut conversation.stage {
-                Stage::Unstarted => div().into_any_element(),
-                Stage::Started {
-                    session, replies, ..
-                } => rows::row(session, replies, conversation.provider.name(), index, cx),
+            cx.processor(|conversation, index, _, cx| {
+                if index == 0 {
+                    conversation.load_older(cx);
+                }
+                let name = conversation.provider.name();
+                rows::row(
+                    &conversation.session,
+                    &mut conversation.replies,
+                    name,
+                    index,
+                    cx,
+                )
             }),
         );
         div()

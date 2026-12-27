@@ -1,5 +1,7 @@
-use super::{EXECUTABLE, message_id, outgoing, stream_json, tools::ProjectFolder};
-use crate::{agent::Instruction, outbox::Outbox};
+use super::{
+    EXECUTABLE, arguments::arguments, message_id, outgoing, stream_json, tools::ProjectFolder,
+};
+use crate::{agent::Instruction, outbox::Outbox, provider::Launch};
 use session_model::Event;
 use std::{
     fs, io,
@@ -13,19 +15,6 @@ use tokio::{
     sync::{Notify, mpsc},
 };
 
-const ARGUMENTS: [&str; 11] = [
-    "--print",
-    "--input-format",
-    "stream-json",
-    "--output-format",
-    "stream-json",
-    "--verbose",
-    "--include-partial-messages",
-    "--permission-prompt-tool",
-    "stdio",
-    "--disallowed-tools",
-    "AskUserQuestion",
-];
 const MOST_REFUSALS: usize = 8;
 
 struct RunningProcess(Child);
@@ -40,16 +29,18 @@ impl Drop for RunningProcess {
 
 pub async fn run(
     executable: PathBuf,
-    folder: PathBuf,
+    launch: Launch,
     instructions: mpsc::Receiver<Instruction>,
     stop: Arc<Notify>,
     mut outbox: Outbox,
 ) {
-    let (mut process, input, output, complaints) = match start(&executable, &folder) {
+    let folder = &launch.folder;
+    let arguments = arguments(launch.resume_from.as_deref(), &launch.allowed);
+    let (mut process, input, output, complaints) = match start(&executable, folder, &arguments) {
         Ok(started) => started,
         Err(error) => {
-            let reason = why_it_did_not_start(&error, &folder);
-            outbox.put(Event::SessionEnded { reason });
+            let reason = why_it_did_not_start(&error, folder);
+            outbox.put(Event::AgentStopped { reason });
             outbox.deliver().await;
             return;
         }
@@ -58,16 +49,17 @@ pub async fn run(
     tokio::select! {
         biased;
         () = write_until_released(input, instructions, &stop, unsent_refusals) => {}
-        () = read_until_ended(&mut process, output, complaints, &folder, &mut outbox, &refusals) => {}
+        () = read_until_ended(&mut process, output, complaints, folder, &mut outbox, &refusals) => {}
     }
 }
 
 fn start(
     executable: &Path,
     folder: &Path,
+    arguments: &[String],
 ) -> io::Result<(RunningProcess, ChildStdin, ChildStdout, ChildStderr)> {
     let mut process = Command::new(executable)
-        .args(ARGUMENTS)
+        .args(arguments)
         .current_dir(folder)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -138,7 +130,7 @@ async fn read_until_ended(
             },
         }
     };
-    outbox.put(Event::SessionEnded { reason });
+    outbox.put(Event::AgentStopped { reason });
     outbox.deliver().await;
 }
 
@@ -191,12 +183,12 @@ mod tests {
     async fn stopping_works_when_no_more_messages_fit_and_goes_out_after_them() {
         let (input, mut sent) = duplex(MORE_THAN_IS_SENT);
         let (_refusals, unsent_refusals) = mpsc::channel(1);
-        let (agent, _events) = agent::connect(|instructions, stop, _| {
+        let (agent, _events) = agent::connect("Hello".into(), |instructions, stop, _| {
             tokio::spawn(async move {
                 write_until_released(input, instructions, &stop, unsent_refusals).await;
             })
         });
-        let mut messages = 0;
+        let mut messages = 1;
         while let Some(line) = agent.free_line() {
             line.send("Hello".into());
             messages += 1;

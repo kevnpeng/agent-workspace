@@ -6,14 +6,15 @@ const HOUR: Duration = Duration::from_secs(60 * 60);
 
 #[gpui_kit::test]
 fn an_idle_app_draws_no_frames(cx: &mut TestAppContext) {
-    let window = start(cx);
+    let folder = Folder::new("nothing-open");
+    let window = start(&folder, cx);
     assert_idle(&mut VisualTestContext::from_window(window, cx));
 }
 
 #[gpui_kit::test]
 async fn an_idle_conversation_draws_no_frames(cx: &mut TestAppContext) {
     let folder = Folder::new("idle");
-    let window = start(cx);
+    let window = start(&folder, cx);
     open_folder(window, &folder, cx);
     assert_idle(&mut VisualTestContext::from_window(window, cx));
 
@@ -25,7 +26,7 @@ async fn an_idle_conversation_draws_no_frames(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn a_turn_draws_no_frames_until_something_arrives(cx: &mut TestAppContext) {
     let folder = Folder::new("waiting");
-    let window = start(cx);
+    let window = start(&folder, cx);
     open_folder(window, &folder, cx);
     send("Keep working", window, cx);
     wait_until_shown(&["Keep working", "Working on it.", "Working"], window, cx).await;
@@ -35,7 +36,7 @@ async fn a_turn_draws_no_frames_until_something_arrives(cx: &mut TestAppContext)
 #[gpui_kit::test]
 async fn an_approval_draws_no_frames_while_it_waits(cx: &mut TestAppContext) {
     let folder = Folder::new("idle-approval");
-    let window = start(cx);
+    let window = start(&folder, cx);
     open_folder(window, &folder, cx);
     send("Ask about 1000 folders", window, cx);
     let command = format!("deploy{}", " folder".repeat(1_000));

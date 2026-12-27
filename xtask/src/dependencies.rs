@@ -6,7 +6,7 @@ use std::{
 };
 
 const ALLOWED: [(&str, &[&str]); 6] = [
-    ("agent-core", &["platform", "session-model"]),
+    ("agent-core", &["platform", "rusqlite", "session-model"]),
     (
         "app",
         &[

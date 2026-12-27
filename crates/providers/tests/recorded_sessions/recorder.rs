@@ -1,15 +1,15 @@
 use crate::{
-    cleaning,
-    player::{self, Session},
+    cleaning::{self, NO_ID},
+    player::{self, Earlier, Session},
     scripted_api::{self, PROJECT},
 };
-use session_model::Event;
+use session_model::{Event, Outcome, StartedBy};
 use std::{
     env, fs, io,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process,
-    sync::LazyLock,
+    sync::{Arc, LazyLock},
 };
 
 const RECORD: &str = r#"#!/bin/bash
@@ -69,7 +69,12 @@ pub fn record(session: &Session) -> io::Result<Recording> {
     let project = workspace.project();
     let address = scripted_api::serve(&session.conversations, &project)?;
     fs::write(workspace.path().join("address"), address.to_string())?;
-    let seen = player::play(session, &RECORDER, &project);
+    let resume_from = match session.resumes {
+        None => None,
+        Some(Earlier::Lost) => Some(NO_ID.into()),
+        Some(Earlier::Asked(request)) => Some(ask_first(request, session, &workspace)?),
+    };
+    let seen = player::play(session, resume_from, &RECORDER, &project);
     player::wait_for(&workspace.path().join("ended"), session.name);
     let output = fs::read_to_string(workspace.path().join("output"))?;
     let text = cleaning::clean(&output, workspace.path());
@@ -89,6 +94,34 @@ pub fn record(session: &Session) -> io::Result<Recording> {
     Ok(Recording { text, problem })
 }
 
+fn ask_first(
+    request: &'static str,
+    later: &Session,
+    workspace: &Workspace,
+) -> io::Result<Arc<str>> {
+    let earlier = Session {
+        name: later.name,
+        request,
+        expected: vec![Event::TurnEnded {
+            started_by: StartedBy::User,
+            outcome: Outcome::Finished,
+        }],
+        ..Session::default()
+    };
+    let seen = player::play(&earlier, None, &RECORDER, &workspace.project());
+    let ended = workspace.path().join("ended");
+    player::wait_for(&ended, later.name);
+    fs::remove_file(ended)?;
+    let mut asked = session_model::Session::start(request.into());
+    for event in seen {
+        asked.apply(event);
+    }
+    asked
+        .resume_from()
+        .cloned()
+        .ok_or_else(|| io::Error::other("the earlier session can't be resumed"))
+}
+
 pub fn replay(session: &Session) -> io::Result<Vec<Event>> {
     let workspace = Workspace::new(session.name)?;
     let project = workspace.project();
@@ -98,7 +131,7 @@ pub fn replay(session: &Session) -> io::Result<Vec<Event>> {
         recording.replace(PROJECT, &project.display().to_string()),
     )?;
     session.create_what_it_waits_for(&project)?;
-    Ok(player::play(session, &REPLAYER, &project))
+    Ok(player::play(session, None, &REPLAYER, &project))
 }
 
 pub fn saved(name: &str) -> PathBuf {

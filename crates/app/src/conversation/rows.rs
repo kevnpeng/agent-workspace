@@ -27,22 +27,24 @@ pub fn row(
     let Some(entry) = session.entries().get(index) else {
         return end(session).into_any_element();
     };
+    let position = session.first_loaded() + index;
     let answer = match entry {
         Entry::Request { number, text } => {
             return request(*number, text, needs_an_answer(session, index)).into_any_element();
         }
-        Entry::Writing(written) => reply(replies.show(index, written, cx)),
-        Entry::Reply(finished) => reply(replies.show(index, finished, cx)),
+        Entry::Writing(written) => reply(replies.show(position, written, cx)),
+        Entry::Reply(finished) => reply(replies.show(position, finished, cx)),
         Entry::Look(look) => activity::look(look),
         Entry::Step(step) => activity::step(step),
         Entry::MemoryChange(change) => activity::memory_change(*change, agent_name),
         Entry::Stopped => activity::labelled("Stopped"),
-        Entry::Failure(reason) => activity::labelled("Failed").child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(text(("failure", index), reason)),
-        ),
+        Entry::CutOff => {
+            let reason = format!(
+                "Marimba closed before this turn ended, so {agent_name} may have carried on without it."
+            );
+            explained("Cut off", position, &reason.into())
+        }
+        Entry::Failure(reason) => explained("Failed", position, reason),
     };
     let earlier = index
         .checked_sub(1)
@@ -94,6 +96,15 @@ fn request(number: usize, request: &Arc<str>, needs_an_answer: bool) -> Div {
     }
 }
 
+fn explained(label: &'static str, position: usize, reason: &Arc<str>) -> Div {
+    activity::labelled(label).child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .child(text(("reason", position), reason)),
+    )
+}
+
 fn reply(text: impl IntoElement) -> Div {
     div().typography(theme::BODY).child(text)
 }
@@ -127,6 +138,7 @@ fn is_activity(entry: &Entry) -> bool {
         | Entry::Reply(_)
         | Entry::MemoryChange(_)
         | Entry::Stopped
+        | Entry::CutOff
         | Entry::Failure(_) => false,
     }
 }

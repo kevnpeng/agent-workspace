@@ -2,8 +2,15 @@ use crate::{
     agent::{self, Agent, Events},
     claude,
 };
+use session_model::Grant;
 use std::{io, path::PathBuf, sync::Arc};
 use tokio::runtime::{Builder, Runtime};
+
+pub struct Launch {
+    pub folder: PathBuf,
+    pub resume_from: Option<Arc<str>>,
+    pub allowed: Vec<Grant>,
+}
 
 pub struct Provider {
     executable: PathBuf,
@@ -31,19 +38,16 @@ impl Provider {
         claude::NAME
     }
 
-    pub fn start(&self, folder: PathBuf, request: Arc<str>) -> (Agent, Events) {
+    pub fn start(&self, launch: Launch, request: Arc<str>) -> (Agent, Events) {
         let executable = self.executable.clone();
-        let (agent, events) = agent::connect(|instructions, stop_turn, outbox| {
+        agent::connect(request, |instructions, stop_turn, outbox| {
             self.agent_io.spawn(claude::run(
                 executable,
-                folder,
+                launch,
                 instructions,
                 stop_turn,
                 outbox,
             ))
-        });
-        let line = agent.free_line().expect("a new agent has nothing unsent");
-        line.send(request);
-        (agent, events)
+        })
     }
 }

@@ -24,7 +24,13 @@ pub enum Message {
 #[derive(Deserialize)]
 #[serde(tag = "subtype", rename_all = "snake_case")]
 pub enum System {
-    Init,
+    Init {
+        #[serde(default, deserialize_with = "if_readable")]
+        session_id: Option<String>,
+    },
+    BackgroundTasksChanged {
+        tasks: Vec<IgnoredAny>,
+    },
     Informational {
         content: String,
         #[serde(default)]
@@ -272,8 +278,18 @@ pub struct TurnResult {
     #[serde(default, deserialize_with = "if_readable")]
     pub terminal_reason: Option<EndOfTurn>,
     #[serde(default, deserialize_with = "if_readable")]
+    pub startup_failure_reason: Option<StartupFailure>,
+    #[serde(default, deserialize_with = "if_readable")]
     pub origin: Option<Origin>,
     pub user_message_uuid: Option<IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupFailure {
+    ResumeTargetNotFound,
+    #[serde(other)]
+    Other,
 }
 
 #[derive(Deserialize)]
