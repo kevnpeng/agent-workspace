@@ -1,5 +1,5 @@
 use crate::step::Action;
-use std::sync::Arc;
+use alloc::{sync::Arc, vec::Vec};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Approval {

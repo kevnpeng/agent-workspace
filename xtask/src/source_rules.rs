@@ -1,7 +1,7 @@
 use crate::{
     CHECKS, ci_steps, comments, naming,
     project_files::{self, FileKind, Syntax},
-    provider_names, report, shared_lints,
+    provider_names, report, shared_lints, standard_library,
 };
 use std::{fs, path::Path};
 
@@ -44,6 +44,13 @@ pub fn check() -> Result<(), String> {
                             .map(|(line, name)| {
                                 format!("{shown}:{line}: only `providers` can know about `{name}`")
                             }),
+                    );
+                }
+                if standard_library::is_banned_in(&path) {
+                    broken.extend(
+                        standard_library::ways_in(&path, &source)
+                            .into_iter()
+                            .map(|(line, problem)| format!("{shown}:{line}: {problem}")),
                     );
                 }
                 broken.extend(

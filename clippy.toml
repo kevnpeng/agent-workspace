@@ -1,1 +1,9 @@
 max-struct-bools = 1
+disallowed-methods = [
+  { path = "async_channel::unbounded", reason = "it has no size limit" },
+  { path = "std::sync::mpsc::channel", reason = "it has no size limit. Use `sync_channel`" },
+  { path = "std::thread::Scope::spawn", reason = "the thread has no name. Use `thread::Builder` and `spawn_scoped`" },
+  { path = "std::thread::spawn", reason = "the thread has no name. Use `thread::Builder`" },
+  { path = "tokio::runtime::Runtime::new", reason = "its threads have no name of ours. Use `runtime::Builder`" },
+  { path = "tokio::sync::mpsc::unbounded_channel", reason = "it has no size limit. Use `channel`" },
+]

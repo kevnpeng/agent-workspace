@@ -3,11 +3,13 @@ mod claude;
 mod comments;
 mod dependencies;
 mod drive;
+mod lints;
 mod naming;
 mod project_files;
 mod provider_names;
 mod shared_lints;
 mod source_rules;
+mod standard_library;
 mod tokens;
 
 use std::{
@@ -24,17 +26,7 @@ const CHECKS: [Check; 6] = [
     ("dependencies", dependencies::check),
     ("formatting", || cargo(&["fmt", "--all", "--check"])),
     ("compile", || cargo(&["check", "--workspace", "--locked"])),
-    ("lints", || {
-        cargo(&[
-            "clippy",
-            "--workspace",
-            "--all-targets",
-            "--all-features",
-            "--locked",
-            "--config",
-            "build.warnings = 'deny'",
-        ])
-    }),
+    ("lints", lints::check),
     ("tests", || cargo(&["test", "--workspace", "--locked"])),
 ];
 
@@ -88,9 +80,7 @@ fn check(checks: &[Check]) -> Result<(), String> {
 }
 
 fn cargo(arguments: &[&str]) -> Result<(), String> {
-    let cargo = env::var_os("CARGO").expect("run this with `cargo xtask`");
-    let status = Command::new(cargo)
-        .args(arguments)
+    let status = cargo_command(arguments)
         .status()
         .map_err(|error| format!("couldn't start cargo: {error}"))?;
     if status.success() {
@@ -98,6 +88,13 @@ fn cargo(arguments: &[&str]) -> Result<(), String> {
     } else {
         Err(status.to_string())
     }
+}
+
+fn cargo_command(arguments: &[&str]) -> Command {
+    let cargo = env::var_os("CARGO").expect("run this with `cargo xtask`");
+    let mut command = Command::new(cargo);
+    command.args(arguments);
+    command
 }
 
 fn report(problems: &[String]) -> Result<(), String> {

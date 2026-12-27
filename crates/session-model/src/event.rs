@@ -2,7 +2,7 @@ use crate::{
     approval::Approval,
     step::{Action, StepResult},
 };
-use std::sync::Arc;
+use alloc::{string::String, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {

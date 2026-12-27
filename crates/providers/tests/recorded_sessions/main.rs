@@ -57,7 +57,12 @@ fn side_by_side<T: Send>(run: impl Fn(&Session) -> T + Sync) -> Vec<T> {
         let run = &run;
         let sessions: Vec<_> = sessions::all()
             .into_iter()
-            .map(|session| scope.spawn(move || run(&session)))
+            .map(|session| {
+                thread::Builder::new()
+                    .name(session.name.into())
+                    .spawn_scoped(scope, move || run(&session))
+                    .expect("the thread starts")
+            })
             .collect();
         sessions
             .into_iter()

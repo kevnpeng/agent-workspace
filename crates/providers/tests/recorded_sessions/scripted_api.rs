@@ -31,13 +31,18 @@ pub fn serve(conversations: &[Conversation], project: &Path) -> io::Result<Socke
     let address = listener.local_addr()?;
     let conversations = conversations.to_vec();
     let project = project.display().to_string();
-    thread::spawn(move || {
-        for connection in listener.incoming().flatten() {
-            let conversations = conversations.clone();
-            let project = project.clone();
-            thread::spawn(move || answer(connection, &conversations, &project));
-        }
-    });
+    thread::Builder::new()
+        .name("scripted-api".into())
+        .spawn(move || {
+            for connection in listener.incoming().flatten() {
+                let conversations = conversations.clone();
+                let project = project.clone();
+                thread::Builder::new()
+                    .name("scripted-api-answer".into())
+                    .spawn(move || answer(connection, &conversations, &project))
+                    .expect("the thread starts");
+            }
+        })?;
     Ok(address)
 }
 

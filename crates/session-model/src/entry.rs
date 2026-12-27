@@ -2,7 +2,7 @@ use crate::{
     event::MemoryChange,
     step::{Step, StepResult, StepState, Target},
 };
-use std::sync::Arc;
+use alloc::{string::String, sync::Arc, vec::Vec};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Entry {

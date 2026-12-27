@@ -1,3 +1,7 @@
+#![no_std]
+
+extern crate alloc;
+
 mod approval;
 mod entry;
 mod event;
