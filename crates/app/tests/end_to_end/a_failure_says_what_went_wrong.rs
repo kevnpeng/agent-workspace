@@ -102,7 +102,7 @@ async fn a_message_a_hook_blocks_says_why(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn a_missing_agent_says_how_to_get_it(cx: &mut TestAppContext) {
     let folder = Folder::new("missing");
-    let window = start_with(folder.path().join("not-installed"), cx);
+    let window = start_with(folder.path().join("not-installed"), None, cx);
     open_folder(window, &folder, cx);
 
     send("Say hello", window, cx);

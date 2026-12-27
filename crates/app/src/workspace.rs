@@ -111,13 +111,19 @@ impl Render for Workspace {
     }
 }
 
-pub fn open(cx: &mut App, provider: Provider) {
+pub fn open(cx: &mut App, provider: Provider, folder: Option<PathBuf>) {
     let window = gpui_kit::open_window(title_bar::window_options(), cx, |window, cx| {
         window.on_window_should_close(cx, |_, cx| {
             cx.quit();
             false
         });
-        cx.new(|cx| Workspace::new(provider, window, cx))
+        cx.new(|cx| {
+            let mut workspace = Workspace::new(provider, window, cx);
+            if let Some(folder) = folder {
+                workspace.show_folder(folder, window, cx);
+            }
+            workspace
+        })
     });
     cx.spawn(async move |_| {
         if let Err(error) = window.await {

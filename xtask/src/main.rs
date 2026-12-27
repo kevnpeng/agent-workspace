@@ -1,5 +1,6 @@
 mod comments;
 mod dependencies;
+mod drive;
 mod naming;
 mod project_files;
 mod provider_names;
@@ -15,20 +16,26 @@ use std::{
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
-    if arguments != ["check"] {
-        eprintln!("Usage: cargo xtask check");
-        return ExitCode::FAILURE;
-    }
+    let task = match arguments.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["check"] => check,
+        ["drive"] => drive::drive,
+        _ => {
+            eprintln!("Usage: cargo xtask check | drive");
+            return ExitCode::FAILURE;
+        }
+    };
     let xtask = env::var_os("CARGO_MANIFEST_DIR").expect("run this with `cargo xtask`");
     env::set_current_dir(Path::new(&xtask).join("..")).expect("the repository is readable");
-    if check() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
+    match task() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(problem) => {
+            eprintln!("{problem}");
+            ExitCode::FAILURE
+        }
     }
 }
 
-fn check() -> bool {
+fn check() -> Result<(), String> {
     let results = [
         ("source rules", source_rules::check()),
         ("dependencies", dependencies::check()),
@@ -55,7 +62,11 @@ fn check() -> bool {
             Err(reason) => println!("FAILED  {name}: {reason}"),
         }
     }
-    results.iter().all(|(_, result)| result.is_ok())
+    if results.iter().all(|(_, result)| result.is_ok()) {
+        Ok(())
+    } else {
+        Err("Some checks failed.".into())
+    }
 }
 
 fn cargo(arguments: &[&str]) -> Result<(), String> {

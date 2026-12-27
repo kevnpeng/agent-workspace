@@ -36,13 +36,25 @@ impl Drop for Folder {
 }
 
 pub fn start(cx: &mut TestAppContext) -> AnyWindowHandle {
-    start_with(env!("CARGO_BIN_EXE_fake-claude").into(), cx)
+    start_with(fake_agent(), None, cx)
 }
 
-pub fn start_with(executable: PathBuf, cx: &mut TestAppContext) -> AnyWindowHandle {
+pub fn start_in(folder: &Folder, cx: &mut TestAppContext) -> AnyWindowHandle {
+    start_with(fake_agent(), Some(folder.path().to_owned()), cx)
+}
+
+fn fake_agent() -> PathBuf {
+    env!("CARGO_BIN_EXE_fake-claude").into()
+}
+
+pub fn start_with(
+    executable: PathBuf,
+    folder: Option<PathBuf>,
+    cx: &mut TestAppContext,
+) -> AnyWindowHandle {
     let provider = Provider::at(executable).expect("the agent thread starts");
     cx.executor().allow_parking();
-    cx.update(|cx| app::start(cx, provider));
+    cx.update(|cx| app::start(cx, provider, folder));
     cx.run_until_parked();
     let [window] = cx.windows()[..] else {
         panic!("the app should open one window");

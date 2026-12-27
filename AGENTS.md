@@ -29,7 +29,7 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 | `session-model` | Session states, commands and events, with no file, network or process code | None |
 | `platform` | Code for one operating system | None |
 
-`xtask` holds the checks. It isn't part of the app, so no crate depends on it.
+`xtask` holds the checks, and the command that drives the app. It isn't part of the app, so no crate depends on it.
 
 ## Rules checked by tools
 
@@ -67,7 +67,27 @@ Start the description with one or two sentences on what the pull request does. T
 - `## Limits`: what doesn't work yet, risks, and any steps needed to merge. Leave it out if there are none.
 - `## Testing`: what you checked, and what you didn't.
 
-Describe the result, not how you got there. To attach a screenshot, put `![What it shows](./after.png)` in its section and pass `--attach ./after.png` to `gh`.
+Describe the result, not how you got there.
+
+Take screenshots with `cargo xtask drive`. It runs the real app without showing its window, with a made-up project and the fake CLI, and follows one command per line:
+
+```bash
+cargo xtask drive <<'END'
+click label:"Message Claude"
+type "Use tools"
+key enter
+touch finish-tools
+until label:Send
+screenshot ./target/after.png
+END
+```
+
+- `until` waits for a button or field to appear. Use it instead of `wait`, which can take the picture too early.
+- `touch` creates a file in the project. The fake CLI holds some turns open until one exists.
+- `find role:button` lists the buttons on screen. The other commands are in `src/driver/command.rs` in the `gpui-kit` crate.
+- The messages the fake CLI understands are in `crates/app/tests/end_to_end/fake_claude.rs`.
+
+To attach a screenshot, put `![What it shows](./target/after.png)` in its section and pass `--attach ./target/after.png` to `gh`.
 
 ## Threads and memory
 
