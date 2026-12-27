@@ -27,22 +27,23 @@ jobs:
           key: ${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: ${{ github.event_name == 'pull_request' && format('{0}-{1}-', runner.os, hashFiles('rust-toolchain.toml')) || '' }}
       - name: Install Rust
+        id: rust
         run: rustup toolchain install
       - name: Source rules
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: cargo xtask check source-rules
       - name: Dependencies
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: cargo xtask check dependencies
       - name: Formatting
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: cargo xtask check formatting
       - name: Compile
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: cargo xtask check compile
       - name: Lints
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: cargo xtask check lints
       - name: Tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: cargo xtask check tests

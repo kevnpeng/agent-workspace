@@ -17,6 +17,14 @@ pub fn missing_checks<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CHECKS;
+
+    #[test]
+    fn the_tests_step_notices_when_the_source_rules_step_is_gone() {
+        let workflow = include_str!("../../.github/workflows/ci.yml");
+        let missing = missing_checks(workflow, CHECKS.map(|(name, _)| name));
+        assert!(missing.is_empty(), "{WORKFLOW} doesn't run {missing:?}");
+    }
 
     #[test]
     fn a_check_without_its_own_step_is_missing() {

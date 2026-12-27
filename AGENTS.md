@@ -33,9 +33,7 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 
 ## Rules checked by tools
 
-`cargo xtask check` runs every check, on your machine and in CI, except the pull request title and description checks, which only run in CI.
-
-To run one check, add its name, such as `cargo xtask check lints`. CI runs each check in its own step.
+`cargo xtask check` runs every check. To run one, add its name, such as `cargo xtask check lints`. CI runs the same checks, each in its own step, and also checks the pull request title and description.
 
 | Rule | Check |
 |---|---|
