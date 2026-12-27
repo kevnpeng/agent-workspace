@@ -1,3 +1,4 @@
+mod claude;
 mod comments;
 mod dependencies;
 mod drive;
@@ -18,9 +19,10 @@ fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
     let task = match arguments.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["check"] => check,
+        ["claude"] => claude::record,
         ["drive"] => drive::drive,
         _ => {
-            eprintln!("Usage: cargo xtask check | drive");
+            eprintln!("Usage: cargo xtask check | claude | drive");
             return ExitCode::FAILURE;
         }
     };
@@ -61,6 +63,9 @@ fn check() -> Result<(), String> {
             Ok(()) => println!("ok      {name}"),
             Err(reason) => println!("FAILED  {name}: {reason}"),
         }
+    }
+    if let Some(reminder) = claude::reminder() {
+        println!("note    {reminder}");
     }
     if results.iter().all(|(_, result)| result.is_ok()) {
         Ok(())

@@ -288,6 +288,7 @@ pub enum Origin {
 pub struct Unreadable {
     pub r#type: UnreadableType,
     pub parent_tool_use_id: Option<IgnoredAny>,
+    #[serde(default, deserialize_with = "if_readable")]
     pub request_id: Option<String>,
 }
 
