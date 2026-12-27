@@ -12,7 +12,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - shell: python
+      - name: Check sections and length
+        shell: python
         env:
           DESCRIPTION: ${{ github.event.pull_request.body }}
         run: |
