@@ -96,7 +96,7 @@ fn respond(session: &Session, event: &Event, agent: &Agent, project: &Path) {
     }
 }
 
-fn wait_for(file: &Path, session: &str) {
+pub fn wait_for(file: &Path, session: &str) {
     let deadline = Instant::now() + PATIENCE;
     while !file.exists() {
         assert!(

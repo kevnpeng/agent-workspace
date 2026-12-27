@@ -11,6 +11,7 @@ pub struct Session {
     entries: Vec<Entry>,
     requests: usize,
     open_steps: Vec<OpenStep>,
+    missed_steps: Vec<OpenStep>,
     approvals: Vec<Approval>,
     status: Status,
 }
@@ -42,6 +43,7 @@ impl Session {
             entries: Vec::new(),
             requests: 0,
             open_steps: Vec::new(),
+            missed_steps: Vec::new(),
             approvals: Vec::new(),
             status: Status::Answering,
         };
@@ -76,7 +78,7 @@ impl Session {
             Event::StepStarted { id, action } => self.start_step(id, action),
             Event::StepEnded { id, result } => {
                 self.drop_approvals_for(&id);
-                self.end_step(&id, result)
+                self.end_step(&id, &result)
             }
             Event::StepMovedToBackground { id } => self.move_to_background(&id),
             Event::ApprovalRequested(approval) => {
@@ -106,7 +108,7 @@ impl Session {
     pub fn answer(&mut self, approval: &str, answer: Answer) -> Option<Approval> {
         let approval = self.take_approval(approval)?;
         match answer {
-            Answer::Deny => self.end_step(&approval.step, StepResult::Denied),
+            Answer::Deny => self.end_step(&approval.step, &StepResult::Denied),
             Answer::AllowOnce | Answer::AllowForSession => {
                 self.change_step(&approval.step, StepState::Running)
             }
@@ -191,9 +193,17 @@ impl Session {
         entry.min(settled)
     }
 
-    fn end_step(&mut self, id: &Arc<str>, result: StepResult) -> usize {
-        let entry = self.change_step(id, StepState::Ended(result));
-        self.open_steps.retain(|step| step.id != *id);
+    fn end_step(&mut self, id: &Arc<str>, result: &StepResult) -> usize {
+        let Some(step) =
+            take(&mut self.open_steps, id).or_else(|| take(&mut self.missed_steps, id))
+        else {
+            return self.entries.len();
+        };
+        let entry = step.entry;
+        self.change_entry(entry, id, StepState::Ended(result.clone()));
+        if *result == StepResult::Unknown {
+            self.missed_steps.push(step);
+        }
         entry
     }
 
@@ -260,7 +270,7 @@ impl Session {
             .iter()
             .map(|step| {
                 self.drop_approvals_for(step);
-                self.end_step(step, result.clone())
+                self.end_step(step, result)
             })
             .min()
             .unwrap_or(self.entries.len())
@@ -303,4 +313,9 @@ impl Session {
         self.entries.push(entry);
         self.entries.len() - 1
     }
+}
+
+fn take(steps: &mut Vec<OpenStep>, id: &str) -> Option<OpenStep> {
+    let position = steps.iter().position(|step| *step.id == *id)?;
+    Some(steps.remove(position))
 }

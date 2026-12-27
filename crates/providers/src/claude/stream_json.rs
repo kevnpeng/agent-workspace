@@ -157,22 +157,21 @@ impl User {
                     tool_use_id,
                     is_error,
                 } => {
-                    let from_its_details = || tools::result(&self.tool_use_result, folder);
+                    let id = tool_use_id.as_str().into();
+                    if tools::moved_to_background(&self.tool_use_result) {
+                        return Some(Event::StepMovedToBackground { id });
+                    }
                     let result = match is_error {
                         Some(IsError::Known(true)) => {
                             let meta = self.tool_result_meta.iter().find(|it| it.id == tool_use_id);
-                            Some(meta.map_or(StepResult::Failed, ResultMeta::why_it_failed))
+                            meta.map_or(StepResult::Failed, ResultMeta::why_it_failed)
                         }
-                        Some(IsError::Known(false)) | None => from_its_details(),
-                        Some(IsError::Unreadable(_)) => {
-                            from_its_details().map(|_| StepResult::Unknown)
+                        Some(IsError::Known(false)) | None => {
+                            tools::result(&self.tool_use_result, folder)
                         }
+                        Some(IsError::Unreadable(_)) => StepResult::Unknown,
                     };
-                    let id = tool_use_id.into();
-                    Some(match result {
-                        Some(result) => Event::StepEnded { id, result },
-                        None => Event::StepMovedToBackground { id },
-                    })
+                    Some(Event::StepEnded { id, result })
                 }
                 ResultBlock::Other => None,
             })

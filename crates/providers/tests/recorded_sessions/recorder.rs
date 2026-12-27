@@ -10,11 +10,7 @@ use std::{
     path::{Path, PathBuf},
     process,
     sync::LazyLock,
-    thread,
-    time::{Duration, Instant},
 };
-
-const PATIENCE: Duration = Duration::from_secs(10);
 
 const RECORD: &str = r#"#!/bin/bash
 root="$(dirname "$PWD")"
@@ -74,15 +70,7 @@ pub fn record(session: &Session) -> io::Result<Recording> {
     let address = scripted_api::serve(&session.conversations, &project)?;
     fs::write(workspace.path().join("address"), address.to_string())?;
     let seen = player::play(session, &RECORDER, &project);
-    let deadline = Instant::now() + PATIENCE;
-    while !workspace.path().join("ended").exists() {
-        assert!(
-            Instant::now() < deadline,
-            "{}: the CLI didn't stop",
-            session.name
-        );
-        thread::sleep(Duration::from_millis(10));
-    }
+    player::wait_for(&workspace.path().join("ended"), session.name);
     let output = fs::read_to_string(workspace.path().join("output"))?;
     let text = cleaning::clean(&output, workspace.path());
     let problem = if session.is_finished(&seen) {

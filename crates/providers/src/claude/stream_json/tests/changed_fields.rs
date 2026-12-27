@@ -1,7 +1,7 @@
 use super::*;
 use serde_json::{Value, json};
-use session_model::{Answer, Approval, Entry, LookState, Session, StepState};
-use std::{fs, mem, path::Path};
+use session_model::{Answer, Approval, AskedBy, Entry, LookState, Problem, Session, StepState};
+use std::{fs, mem, path::Path, sync::Arc};
 
 const PROJECT: &str = "/recording/project";
 const NEVER_SHOWN: [&str; 4] = ["description", "limit", "offset", "timeout"];
@@ -72,7 +72,7 @@ fn a_result_always_ends_the_turn() {
 }
 
 #[test]
-fn a_step_or_an_approval_never_outlives_its_turn() {
+fn a_step_ends_with_its_turn_and_shows_any_result_it_gave() {
     let folder = ProjectFolder::new(PROJECT.into());
     let read = |line: &Value| receive(&line.to_string(), &folder).events;
     for recording in recordings() {
@@ -92,6 +92,12 @@ fn a_step_or_an_approval_never_outlives_its_turn() {
                     session.approvals(),
                     session.entries()
                 );
+                assert_eq!(
+                    session.entries().iter().map(unknown_results).sum::<usize>(),
+                    steps_without_a_known_result(&events),
+                    "{path} of {line} gives {:#?}",
+                    session.entries()
+                );
                 events[index] = original;
             }
         }
@@ -99,26 +105,52 @@ fn a_step_or_an_approval_never_outlives_its_turn() {
 }
 
 fn session_after(events: &[Vec<Event>]) -> Session {
-    let is_stopped = events.iter().flatten().any(|event| {
-        matches!(
-            event,
-            Event::TurnEnded {
-                outcome: Outcome::Stopped,
-                ..
-            }
-        )
-    });
     let mut session = Session::start("one".into());
     for event in events.iter().flatten() {
         session.apply(event.clone());
-        let waiting = session.approvals().first();
-        if let Some(id) = waiting.map(|approval| approval.id.clone())
-            && !is_stopped
+        if let Event::ApprovalRequested(approval) = event
+            && approval.asked_by == AskedBy::Subagent
         {
-            session.answer(&id, Answer::AllowOnce);
+            session.answer(&approval.id, Answer::AllowOnce);
         }
     }
     session
+}
+
+fn steps_without_a_known_result(events: &[Vec<Event>]) -> usize {
+    let has_a_known_result = |step: &Arc<str>| {
+        events.iter().flatten().any(|event| {
+            matches!(event, Event::StepEnded { id, result }
+                if id == step && *result != StepResult::Unknown)
+        })
+    };
+    events
+        .iter()
+        .flatten()
+        .filter(|event| matches!(event, Event::StepStarted { id, .. } if !has_a_known_result(id)))
+        .count()
+}
+
+fn unknown_results(entry: &Entry) -> usize {
+    match entry {
+        Entry::Step(step) => usize::from(step.state == StepState::Ended(StepResult::Unknown)),
+        Entry::Look(look) => match look.state() {
+            LookState::Unfinished {
+                targets,
+                problem: Problem::Unknown,
+            } => targets,
+            LookState::Unfinished { .. }
+            | LookState::Running
+            | LookState::Waiting
+            | LookState::Done => 0,
+        },
+        Entry::Request { .. }
+        | Entry::Writing(_)
+        | Entry::Reply(_)
+        | Entry::MemoryChange(_)
+        | Entry::Stopped
+        | Entry::Failure(_) => 0,
+    }
 }
 
 fn is_unfinished(entry: &Entry) -> bool {

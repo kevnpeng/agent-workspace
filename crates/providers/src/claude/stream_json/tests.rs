@@ -112,6 +112,10 @@ fn a_step_ends_with_its_result_or_when_the_background_task_does() {
             vec![Event::StepMovedToBackground { id: "a".into() }],
         ),
         (
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":"no"}]},"tool_use_result":{"isAsync":true}}"#,
+            vec![Event::StepMovedToBackground { id: "a".into() }],
+        ),
+        (
             r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":"no"}]}}"#,
             ended(StepResult::Unknown),
         ),

@@ -1,6 +1,6 @@
 use session_model::{
-    Action, Answer, Approval, AskedBy, Entry, Event, LookState, MemoryChange, Outcome, Session,
-    StartedBy, Status, StepResult, StepState, Target, Work,
+    Action, Answer, Approval, AskedBy, Entry, Event, LookState, MemoryChange, Outcome, Problem,
+    Session, StartedBy, Status, StepResult, StepState, Target, Work,
 };
 
 const LONGEST_SEQUENCE: usize = 4;
@@ -102,7 +102,7 @@ fn problem_after(sequence: &[&Move]) -> Option<&'static str> {
     let (latest, settled) = entries.split_last()?;
     [
         (
-            finished_entry_changed(&before, entries),
+            finished_entry_changed(&before, entries, last),
             "a finished entry changed or disappeared",
         ),
         (
@@ -172,10 +172,15 @@ fn first_difference(before: &[Entry], after: &[Entry]) -> Option<usize> {
         .or((before.len() != after.len()).then_some(shared))
 }
 
-fn finished_entry_changed(before: &[Entry], after: &[Entry]) -> bool {
+fn finished_entry_changed(before: &[Entry], after: &[Entry], last: &Move) -> bool {
+    let gives_a_result = matches!(
+        last,
+        Move::Apply(Event::StepEnded { .. }) | Move::AnswerApproval(Answer::Deny)
+    );
     before.iter().enumerate().any(|(index, entry)| {
         let can_grow = matches!(entry, Entry::Look(_)) && index == before.len() - 1;
-        !can_grow && !is_unfinished(entry) && after.get(index) != Some(entry)
+        let can_be_corrected = gives_a_result && is_unknown(entry);
+        !can_grow && !can_be_corrected && !is_unfinished(entry) && after.get(index) != Some(entry)
     }) || after.len() < before.len()
 }
 
@@ -195,6 +200,25 @@ fn is_unfinished(entry: &Entry) -> bool {
             StepState::Ended(_) => false,
         },
         Entry::Request { .. }
+        | Entry::Reply(_)
+        | Entry::MemoryChange(_)
+        | Entry::Stopped
+        | Entry::Failure(_) => false,
+    }
+}
+
+fn is_unknown(entry: &Entry) -> bool {
+    match entry {
+        Entry::Look(look) => matches!(
+            look.state(),
+            LookState::Unfinished {
+                problem: Problem::Unknown | Problem::Mixed,
+                ..
+            }
+        ),
+        Entry::Step(step) => step.state == StepState::Ended(StepResult::Unknown),
+        Entry::Request { .. }
+        | Entry::Writing(_)
         | Entry::Reply(_)
         | Entry::MemoryChange(_)
         | Entry::Stopped
