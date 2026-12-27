@@ -1,3 +1,4 @@
+mod ci_steps;
 mod claude;
 mod comments;
 mod dependencies;
@@ -13,22 +14,36 @@ use std::{
     env,
     path::Path,
     process::{Command, ExitCode},
+    slice,
 };
+
+type Check = (&'static str, fn() -> Result<(), String>);
+
+const CHECKS: [Check; 6] = [
+    ("source-rules", source_rules::check),
+    ("dependencies", dependencies::check),
+    ("formatting", || cargo(&["fmt", "--all", "--check"])),
+    ("compile", || cargo(&["check", "--workspace", "--locked"])),
+    ("lints", || {
+        cargo(&[
+            "clippy",
+            "--workspace",
+            "--all-targets",
+            "--all-features",
+            "--locked",
+            "--config",
+            "build.warnings = 'deny'",
+        ])
+    }),
+    ("tests", || cargo(&["test", "--workspace", "--locked"])),
+];
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
-    let task = match arguments.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["check"] => check,
-        ["claude"] => claude::record,
-        ["drive"] => drive::drive,
-        _ => {
-            eprintln!("Usage: cargo xtask check | claude | drive");
-            return ExitCode::FAILURE;
-        }
-    };
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let xtask = env::var_os("CARGO_MANIFEST_DIR").expect("run this with `cargo xtask`");
     env::set_current_dir(Path::new(&xtask).join("..")).expect("the repository is readable");
-    match task() {
+    match run(&arguments) {
         Ok(()) => ExitCode::SUCCESS,
         Err(problem) => {
             eprintln!("{problem}");
@@ -37,26 +52,24 @@ fn main() -> ExitCode {
     }
 }
 
-fn check() -> Result<(), String> {
-    let results = [
-        ("source rules", source_rules::check()),
-        ("dependencies", dependencies::check()),
-        ("formatting", cargo(&["fmt", "--all", "--check"])),
-        ("build", cargo(&["check", "--workspace", "--locked"])),
-        (
-            "lints",
-            cargo(&[
-                "clippy",
-                "--workspace",
-                "--all-targets",
-                "--all-features",
-                "--locked",
-                "--config",
-                "build.warnings = 'deny'",
-            ]),
-        ),
-        ("tests", cargo(&["test", "--workspace", "--locked"])),
-    ];
+fn run(arguments: &[&str]) -> Result<(), String> {
+    match arguments {
+        ["check"] => check(&CHECKS),
+        ["check", name] => match CHECKS.iter().find(|(known, _)| known == name) {
+            Some(found) => check(slice::from_ref(found)),
+            None => Err(format!(
+                "There's no check called `{name}`. The checks are: {}",
+                CHECKS.map(|(known, _)| known).join(", ")
+            )),
+        },
+        ["claude"] => claude::record(),
+        ["drive"] => drive::drive(),
+        _ => Err("Usage: cargo xtask check [name] | claude | drive".into()),
+    }
+}
+
+fn check(checks: &[Check]) -> Result<(), String> {
+    let results: Vec<_> = checks.iter().map(|(name, run)| (name, run())).collect();
     println!();
     for (name, result) in &results {
         match result {

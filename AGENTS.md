@@ -33,7 +33,7 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 
 ## Rules checked by tools
 
-`cargo xtask check` runs every check, on your machine and in CI, except the pull request title and description checks, which only run in CI.
+`cargo xtask check` runs every check. To run one, add its name, such as `cargo xtask check lints`. CI runs the same checks, each in its own step, and also checks the pull request title and description.
 
 | Rule | Check |
 |---|---|
@@ -43,6 +43,7 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 | Only `providers` checks which provider it's dealing with. Other code asks what the adapter supports. | Custom check |
 | No file, folder or module called `util`, `utils`, `helper`, `helpers`, `common` or `misc`, or ending in one of those words, such as `string_utils`. No source file over 400 lines. | Custom check |
 | Every direct dependency is on the allowlist in `xtask/src/dependencies.rs`. Ask the user before adding one. | Dependency check |
+| Every check in `cargo xtask check` has its own step in `.github/workflows/ci.yml` | Custom check |
 | Pull request titles are [conventional commits](https://www.conventionalcommits.org/en/v1.0.0/), such as `feat(app): open an empty window`. The title becomes the commit on `main`. | `.github/workflows/pr-title.yml` |
 | Pull request descriptions are 200 words at most, and use the sections in [Pull requests](#pull-requests) | `.github/workflows/pr-description.yml` |
 

@@ -18,10 +18,32 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache@v6
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Build cache
+        uses: actions/cache@v6
         with:
           path: target
           key: ${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: ${{ github.event_name == 'pull_request' && format('{0}-{1}-', runner.os, hashFiles('rust-toolchain.toml')) || '' }}
-      - run: cargo xtask check
+      - name: Install Rust
+        id: rust
+        run: rustup toolchain install
+      - name: Source rules
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        run: cargo xtask check source-rules
+      - name: Dependencies
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        run: cargo xtask check dependencies
+      - name: Formatting
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        run: cargo xtask check formatting
+      - name: Compile
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        run: cargo xtask check compile
+      - name: Lints
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        run: cargo xtask check lints
+      - name: Tests
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        run: cargo xtask check tests

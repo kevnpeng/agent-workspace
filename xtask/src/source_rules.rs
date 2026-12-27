@@ -1,5 +1,5 @@
 use crate::{
-    comments, naming,
+    CHECKS, ci_steps, comments, naming,
     project_files::{self, FileKind, Syntax},
     provider_names, report, shared_lints,
 };
@@ -9,7 +9,16 @@ const LONGEST_SOURCE_FILE: usize = 400;
 
 pub fn check() -> Result<(), String> {
     let shared_limits = read(Path::new("clippy.toml"))?;
-    let mut broken = Vec::new();
+    let workflow = read(Path::new(ci_steps::WORKFLOW))?;
+    let mut broken: Vec<_> = ci_steps::missing_checks(&workflow, CHECKS.map(|(name, _)| name))
+        .into_iter()
+        .map(|name| {
+            format!(
+                "{}: add a step that runs `cargo xtask check {name}`",
+                ci_steps::WORKFLOW
+            )
+        })
+        .collect();
     for path in project_files::list()? {
         let shown = path.display();
         if let Some(name) = naming::vague_path_name(&path) {
