@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {

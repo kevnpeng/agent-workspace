@@ -35,7 +35,12 @@ mod tests {
     #[test]
     fn ids_never_repeat() {
         let threads: Vec<_> = (0..4)
-            .map(|_| thread::spawn(|| (0..1000).map(|_| random()).collect::<Vec<_>>()))
+            .map(|number| {
+                thread::Builder::new()
+                    .name(format!("message-ids-{number}"))
+                    .spawn(|| (0..1000).map(|_| random()).collect::<Vec<_>>())
+                    .expect("the thread starts")
+            })
             .collect();
         let ids: HashSet<String> = threads
             .into_iter()

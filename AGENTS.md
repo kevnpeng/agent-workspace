@@ -40,6 +40,8 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 | No comments in code or config files, except a link to an external source | Custom check |
 | Illegal states don't compile. Each state is an enum variant holding only its own data, and fields that depend on each other are private. | The compiler, plus lints against catch-all matches on enums and structs with several bools |
 | Crates only depend on what the table above allows, and only `app` uses GPUI | Dependency check |
+| `session-model` can't use files, the network or processes | The compiler, through `#![no_std]`, and a custom check that it stays |
+| No calls that start an unnamed thread or make a channel without a size limit | Lints, listed in `clippy.toml` |
 | Only `providers` checks which provider it's dealing with. Other code asks what the adapter supports. | Custom check |
 | No file, folder or module called `util`, `utils`, `helper`, `helpers`, `common` or `misc`, or ending in one of those words, such as `string_utils`. No source file over 400 lines. | Custom check |
 | Every direct dependency is on the allowlist in `xtask/src/dependencies.rs`. Ask the user before adding one. | Dependency check |
@@ -93,8 +95,8 @@ To attach a screenshot, put `![What it shows](./target/after.png)` in its sectio
 ## Threads and memory
 
 - Nothing blocks the main thread. It only handles input, interface state and drawing.
-- Every thread we create has a name and one job.
-- Every queue has a size limit. When one is full, merge text updates, but never drop an approval or the end of a turn.
+- Every thread we create has one job. Name it when you use a `Builder`, since no check notices a missing name there.
+- Every queue has a size limit. No check covers one that isn't a channel, such as a `Vec`. When a queue is full, merge text updates, but never drop an approval or the end of a turn.
 - Load older messages from SQLite when they're needed. Don't keep whole conversations in memory.
 - Nothing polls or repeats when the app is idle. The one exception is CI status, while a pull request is on screen and its checks are running.
 - Stop an agent's process when its session is idle, but never during a turn, a background task or an unanswered approval.

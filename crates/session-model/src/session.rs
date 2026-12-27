@@ -4,7 +4,8 @@ use crate::{
     event::{Event, Outcome, StartedBy},
     step::{Action, Step, StepResult, StepState},
 };
-use std::{mem, sync::Arc};
+use alloc::{borrow::ToOwned, string::String, sync::Arc, vec::Vec};
+use core::mem;
 
 #[derive(Debug)]
 pub struct Session {
