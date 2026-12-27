@@ -12,5 +12,8 @@ serde_json = { version = "1.0.157", default-features = false, features = ["std"]
 session-model = { path = "../session-model" }
 tokio = { version = "1.55.0", default-features = false, features = ["io-util", "macros", "process", "rt-multi-thread", "sync"] }
 
+[dev-dependencies]
+tokio = { version = "1.55.0", default-features = false, features = ["time"] }
+
 [lints]
 workspace = true
