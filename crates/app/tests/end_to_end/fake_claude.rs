@@ -139,6 +139,13 @@ fn answer(id: &str, request: &str) {
             ask_to_run("a", command);
             finish_asking(&["a"], id);
         }
+        ["Ask", "to", "leave", "the", "sandbox"] => {
+            let input =
+                r#"{"command":"deploy","dangerouslyDisableSandbox":true,"run_in_background":true}"#;
+            println!("{}", tool("a", "Bash", input));
+            ask("a", "Bash", input, r#""permission_suggestions":[]"#);
+            finish_asking(&["a"], id);
+        }
         ["Ask", "about", amount, "folders"] => {
             let amount = amount.parse().expect("the amount is a number");
             ask_to_run("a", &format!("deploy{}", " folder".repeat(amount)));

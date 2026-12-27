@@ -162,6 +162,22 @@ async fn a_question_says_why_it_is_asked(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn a_question_shows_the_settings_a_command_runs_with(cx: &mut TestAppContext) {
+    let folder = Folder::new("settings");
+    let window = start(cx);
+    open_folder(window, &folder, cx);
+    send("Ask to leave the sandbox", window, cx);
+    let asking = [
+        &["Ask to leave the sandbox"][..],
+        &["Run", "deploy", "waiting"],
+        &["Run\u{a0}", "deploy", "?"],
+        &["Deny", "Allow once"],
+        &["dangerouslyDisableSandbox: true\nrun_in_background: true"],
+    ];
+    wait_until_shown(&asking.concat(), window, cx).await;
+}
+
+#[gpui_kit::test]
 async fn a_subagent_waits_for_an_answer_too(cx: &mut TestAppContext) {
     let folder = Folder::new("subagent");
     let window = start(cx);
