@@ -54,9 +54,9 @@ impl Look {
     }
 
     pub(crate) fn change(&mut self, step: &Arc<str>, state: StepState) {
-        let changed = self.tries.iter_mut().find(|tried| tried.step == *step);
-        if let Some(changed) = changed {
-            changed.state = state;
+        let latest = self.tries.iter_mut().rfind(|tried| tried.step == *step);
+        if let Some(latest) = latest {
+            latest.state = state;
         }
     }
 

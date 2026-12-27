@@ -61,13 +61,16 @@ impl Session {
                 if self.status == Status::Ready {
                     self.status = Status::FollowingUp;
                 }
-                self.entries.len()
+                self.settle()
             }
             Event::Writing(text) => self.write(text),
             Event::Replied(text) => self.reply(text),
             Event::Failed(reason) => self.settle_and_push(Entry::Failure(reason)),
             Event::StepStarted { id, action } => self.start_step(id, action),
-            Event::StepEnded { id, result } => self.end_step(&id, result),
+            Event::StepEnded { id, result } => {
+                self.approvals.retain(|approval| approval.step != id);
+                self.end_step(&id, result)
+            }
             Event::ApprovalRequested(approval) => {
                 let first_changed = self.change_step(&approval.step, StepState::Waiting);
                 self.approvals.push(approval);
@@ -123,7 +126,7 @@ impl Session {
 
     fn ask(&mut self, request: Arc<str>) {
         self.requests += 1;
-        self.entries.push(Entry::Request {
+        self.settle_and_push(Entry::Request {
             number: self.requests,
             text: request,
         });
@@ -151,6 +154,9 @@ impl Session {
     }
 
     fn start_step(&mut self, id: Arc<str>, action: Action) -> usize {
+        if self.open_steps.iter().any(|step| step.id == id) {
+            return self.entries.len();
+        }
         let settled = self.settle();
         let entry = match action {
             Action::Look(target) => {

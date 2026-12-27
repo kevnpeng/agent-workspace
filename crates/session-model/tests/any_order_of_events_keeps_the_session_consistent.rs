@@ -1,0 +1,267 @@
+use session_model::{
+    Action, Answer, Approval, AskedBy, Entry, Event, LookState, MemoryChange, Outcome, Session,
+    StartedBy, Status, StepResult, StepState, Target, Work,
+};
+
+const LONGEST_SEQUENCE: usize = 4;
+const STEP: &str = "a";
+const OTHER_STEP: &str = "b";
+const APPROVAL: &str = "approval";
+const OTHER_APPROVAL: &str = "other approval";
+
+#[derive(Debug)]
+enum Move {
+    Send,
+    AnswerApproval(Answer),
+    Apply(Event),
+}
+
+macro_rules! events_of_every_kind {
+    ($($kind:pat => [$($event:expr),+],)+) => {
+        const _: fn(&Event) = |event| match event {
+            $($kind => {})+
+        };
+
+        fn events() -> Vec<Event> {
+            vec![$($($event),+),+]
+        }
+    };
+}
+
+events_of_every_kind! {
+    Event::TurnStarted => [Event::TurnStarted],
+    Event::Writing(_) => [Event::Writing("Hel".into())],
+    Event::Replied(_) => [Event::Replied("Hello.".into())],
+    Event::Failed(_) => [Event::Failed("A hook blocked this.".into())],
+    Event::StepStarted { .. } => [
+        started(STEP, run()),
+        started(STEP, read()),
+        started(OTHER_STEP, read())
+    ],
+    Event::StepEnded { .. } => [ended(STEP), ended(OTHER_STEP)],
+    Event::ApprovalRequested(_) => [requested(APPROVAL), requested(OTHER_APPROVAL)],
+    Event::ApprovalWithdrawn { .. } => [Event::ApprovalWithdrawn { id: APPROVAL.into() }],
+    Event::MemoryChanged(_) => [Event::MemoryChanged(MemoryChange::Compacted)],
+    Event::TurnEnded { .. } => [
+        turn_ended(StartedBy::User, Outcome::Finished),
+        turn_ended(StartedBy::User, Outcome::Stopped),
+        turn_ended(StartedBy::Agent, Outcome::Failed("It's busy.".into()))
+    ],
+    Event::SessionEnded { .. } => [Event::SessionEnded { reason: "It crashed.".into() }],
+}
+
+#[test]
+fn any_order_of_events_keeps_the_session_consistent() {
+    let moves: Vec<_> = [
+        Move::Send,
+        Move::AnswerApproval(Answer::Deny),
+        Move::AnswerApproval(Answer::AllowOnce),
+    ]
+    .into_iter()
+    .chain(events().into_iter().map(Move::Apply))
+    .collect();
+
+    let mut sequences = vec![Vec::new()];
+    for _ in 0..LONGEST_SEQUENCE {
+        sequences = sequences
+            .iter()
+            .flat_map(|earlier| {
+                moves
+                    .iter()
+                    .map(move |next| [&earlier[..], &[next]].concat())
+            })
+            .collect();
+        for sequence in &sequences {
+            if let Some(problem) = problem_after(sequence) {
+                let moves: Vec<_> = sequence.iter().map(|next| format!("{next:?}")).collect();
+                panic!("{problem}, after:\n{}", moves.join("\n"));
+            }
+        }
+    }
+}
+
+fn problem_after(sequence: &[&Move]) -> Option<&'static str> {
+    let (last, earlier) = sequence.split_last()?;
+    let mut session = Session::start("one".into());
+    for earlier in earlier {
+        play(earlier, &mut session);
+    }
+    let before = session.entries().to_vec();
+    let approvals_before = session.approvals().to_vec();
+    let reported = play(last, &mut session);
+
+    let entries = session.entries();
+    let approvals = session.approvals();
+    let first_changed = first_difference(&before, entries);
+    let has_ended = matches!(session.status(), Status::Ended { .. });
+    let (latest, settled) = entries.split_last()?;
+    [
+        (
+            finished_entry_changed(&before, entries),
+            "a finished entry changed or disappeared",
+        ),
+        (
+            settled.iter().any(is_being_written),
+            "text above the last entry is still being written",
+        ),
+        (
+            starts_or_ends_a_turn(last) && is_being_written(latest),
+            "text is still being written after its turn",
+        ),
+        (
+            has_ended && entries.iter().any(is_unfinished),
+            "an entry is unfinished in a session that has ended",
+        ),
+        (
+            approvals.is_empty() && entries.iter().any(is_waiting),
+            "a step waits for an approval nobody can give",
+        ),
+        (
+            approvals_before.iter().any(|approval| {
+                !answers(last, approval)
+                    && !outdates(last, approval)
+                    && !approvals.contains(approval)
+            }),
+            "an approval disappeared before it was answered",
+        ),
+        (
+            approvals.iter().any(|approval| outdates(last, approval)),
+            "the end of a step or session left its approval waiting",
+        ),
+        (
+            reported.is_some_and(|reported| first_changed.is_some_and(|first| first < reported)),
+            "an entry changed before the first one reported",
+        ),
+    ]
+    .into_iter()
+    .find_map(|(is_broken, problem)| is_broken.then_some(problem))
+}
+
+fn play(next: &Move, session: &mut Session) -> Option<usize> {
+    match next {
+        Move::Send => {
+            session.send("two".into()).ok();
+            None
+        }
+        Move::AnswerApproval(answer) => {
+            session.answer(APPROVAL, *answer);
+            None
+        }
+        Move::Apply(event) => Some(session.apply(event.clone())),
+    }
+}
+
+fn first_difference(before: &[Entry], after: &[Entry]) -> Option<usize> {
+    let shared = before.len().min(after.len());
+    (0..shared)
+        .find(|&index| before[index] != after[index])
+        .or((before.len() != after.len()).then_some(shared))
+}
+
+fn finished_entry_changed(before: &[Entry], after: &[Entry]) -> bool {
+    before.iter().enumerate().any(|(index, entry)| {
+        let can_grow = matches!(entry, Entry::Look(_)) && index == before.len() - 1;
+        !can_grow && !is_unfinished(entry) && after.get(index) != Some(entry)
+    }) || after.len() < before.len()
+}
+
+fn is_being_written(entry: &Entry) -> bool {
+    matches!(entry, Entry::Writing(_))
+}
+
+fn is_unfinished(entry: &Entry) -> bool {
+    match entry {
+        Entry::Writing(_) => true,
+        Entry::Look(look) => match look.state() {
+            LookState::Running | LookState::Waiting => true,
+            LookState::Done | LookState::Unfinished { .. } => false,
+        },
+        Entry::Step(step) => match step.state {
+            StepState::Running | StepState::Waiting => true,
+            StepState::Ended(_) => false,
+        },
+        Entry::Request { .. }
+        | Entry::Reply(_)
+        | Entry::MemoryChange(_)
+        | Entry::Stopped
+        | Entry::Failure(_) => false,
+    }
+}
+
+fn is_waiting(entry: &Entry) -> bool {
+    match entry {
+        Entry::Look(look) => look.state() == LookState::Waiting,
+        Entry::Step(step) => step.state == StepState::Waiting,
+        Entry::Request { .. }
+        | Entry::Writing(_)
+        | Entry::Reply(_)
+        | Entry::MemoryChange(_)
+        | Entry::Stopped
+        | Entry::Failure(_) => false,
+    }
+}
+
+fn starts_or_ends_a_turn(last: &Move) -> bool {
+    matches!(
+        last,
+        Move::Apply(Event::TurnStarted | Event::TurnEnded { .. })
+    )
+}
+
+fn answers(last: &Move, approval: &Approval) -> bool {
+    match last {
+        Move::AnswerApproval(_) => *approval.id == *APPROVAL,
+        Move::Apply(Event::ApprovalWithdrawn { id }) => approval.id == *id,
+        Move::Send | Move::Apply(_) => false,
+    }
+}
+
+fn outdates(last: &Move, approval: &Approval) -> bool {
+    match last {
+        Move::Apply(Event::StepEnded { id, .. }) => approval.step == *id,
+        Move::Apply(Event::SessionEnded { .. }) => true,
+        Move::Send | Move::AnswerApproval(_) | Move::Apply(_) => false,
+    }
+}
+
+fn run() -> Action {
+    Action::Work(Work::Run("npm test".into()))
+}
+
+fn read() -> Action {
+    Action::Look(Target::File("deliver.ts".into()))
+}
+
+fn started(id: &str, action: Action) -> Event {
+    Event::StepStarted {
+        id: id.into(),
+        action,
+    }
+}
+
+fn ended(id: &str) -> Event {
+    Event::StepEnded {
+        id: id.into(),
+        result: StepResult::Done,
+    }
+}
+
+fn turn_ended(started_by: StartedBy, outcome: Outcome) -> Event {
+    Event::TurnEnded {
+        started_by,
+        outcome,
+    }
+}
+
+fn requested(id: &str) -> Event {
+    Event::ApprovalRequested(Approval {
+        id: id.into(),
+        step: STEP.into(),
+        asked_by: AskedBy::Agent,
+        reason: None,
+        action: run(),
+        change: None,
+        settings: vec![],
+        for_session: vec![],
+    })
+}
