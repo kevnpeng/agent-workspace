@@ -1,18 +1,23 @@
+#[cfg(test)]
+mod a_long_conversation_builds_no_more_rows;
+mod activity;
+mod formatted_replies;
 mod message_box;
-mod turn;
+mod rows;
 
 use crate::{
     button,
     theme::{self, TypographyExt},
 };
+use formatted_replies::FormattedReplies;
 use gpui_kit::{
-    Context, Entity, FollowMode, IntoElement, ListAlignment, ListState, ParentElement, Pixels,
+    App, Context, Entity, FollowMode, IntoElement, ListAlignment, ListState, ParentElement, Pixels,
     Render, SharedString, Styled, Subscription, Task, Window,
     base::input::{InputEvent, TextareaState},
     div, list, px,
 };
 use providers::{Agent, Events, Provider};
-use session_model::{Session, Status};
+use session_model::{Event, Session, Status};
 use std::{future::Future, mem, path::PathBuf, rc::Rc, sync::Arc};
 
 const COLUMN_WIDTH: Pixels = px(780.);
@@ -22,7 +27,7 @@ pub struct Conversation {
     provider: Rc<Provider>,
     folder: PathBuf,
     message: Entity<TextareaState>,
-    turns: ListState,
+    rows: ListState,
     stage: Stage,
     _subscriptions: [Subscription; 2],
 }
@@ -31,6 +36,7 @@ enum Stage {
     Unstarted,
     Started {
         session: Session,
+        replies: FormattedReplies,
         agent: Agent,
         _listening: Task<()>,
     },
@@ -52,11 +58,18 @@ impl Conversation {
             }),
             cx.on_app_quit(|conversation, _| conversation.stop()),
         ];
+        let rows = ListState::new(0, ListAlignment::Top, DRAWN_BEYOND_THE_EDGES);
+        let conversation = cx.weak_entity();
+        rows.set_item_measurement_readiness(move |index, cx| {
+            conversation
+                .upgrade()
+                .is_none_or(|conversation| conversation.read(cx).has_its_full_height(index, cx))
+        });
         Self {
             provider,
             folder,
             message,
-            turns: ListState::new(0, ListAlignment::Top, DRAWN_BEYOND_THE_EDGES),
+            rows,
             stage: Stage::Unstarted,
             _subscriptions: subscriptions,
         }
@@ -86,23 +99,25 @@ impl Conversation {
         match &mut self.stage {
             Stage::Unstarted => {
                 let (agent, events) = self.provider.start(self.folder.clone(), request.clone());
+                let session = Session::start(request);
+                self.rows.reset(rows::count(&session));
                 self.stage = Stage::Started {
-                    session: Session::start(request),
+                    session,
+                    replies: FormattedReplies::default(),
                     agent,
                     _listening: Self::listen(events, cx),
                 };
-                self.turns.reset(1);
             }
             Stage::Started { session, agent, .. } => {
-                let next = session.turn_count();
+                let next = session.entries().len();
                 if session.send(request.clone()).is_err() {
                     return;
                 }
                 agent.send(request);
-                self.turns.splice(next..next, 1);
+                self.rows.splice(next..next + 1, 2);
             }
         }
-        self.turns.set_follow_mode(FollowMode::Tail);
+        self.rows.set_follow_mode(FollowMode::Tail);
         self.message
             .update(cx, |message, cx| message.set_value("", window, cx));
         cx.notify();
@@ -110,24 +125,43 @@ impl Conversation {
 
     fn listen(mut events: Events, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |conversation, cx| {
-            while let Some(event) = events.next().await {
+            while let Some(news) = events.next().await {
                 conversation
                     .update(cx, |conversation, cx| {
-                        if let Stage::Started { session, .. } = &mut conversation.stage {
-                            session.apply(event);
-                            let latest = session.turn_count() - 1;
-                            conversation.turns.remeasure_items(latest..latest + 1);
-                            cx.notify();
-                        }
+                        conversation.show(news);
+                        cx.notify();
                     })
                     .ok();
             }
         })
     }
 
+    fn show(&mut self, news: Vec<Event>) {
+        let Stage::Started { session, .. } = &mut self.stage else {
+            return;
+        };
+        let entries_before = session.entries().len();
+        let first_changed = news
+            .into_iter()
+            .map(|event| session.apply(event))
+            .fold(entries_before, usize::min);
+        let new_entries = session.entries().len() - entries_before;
+        self.rows
+            .splice(entries_before..entries_before, new_entries);
+        self.rows
+            .remeasure_items(first_changed..rows::count(session));
+    }
+
+    fn has_its_full_height(&self, row: usize, cx: &App) -> bool {
+        match &self.stage {
+            Stage::Unstarted => true,
+            Stage::Started { replies, .. } => replies.is_formatted(row, cx),
+        }
+    }
+
     fn start_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.stage = Stage::Unstarted;
-        self.turns.reset(0);
+        self.rows.reset(0);
         self.message
             .update(cx, |message, cx| message.focus(window, cx));
         cx.notify();
@@ -177,7 +211,7 @@ impl Render for Conversation {
                                 .flex_1()
                                 .min_w_0()
                                 .typography(theme::BODY)
-                                .child(turn::text("why-it-ended", reason)),
+                                .child(rows::text("why-it-ended", reason)),
                         )
                         .child(
                             button::secondary("new-session", "New session").on_click(start_again),
@@ -186,11 +220,13 @@ impl Render for Conversation {
                 }
             },
         };
-        let turns = list(
-            self.turns.clone(),
-            cx.processor(|conversation, index, _, _| match &conversation.stage {
+        let rows = list(
+            self.rows.clone(),
+            cx.processor(|conversation, index, _, cx| match &mut conversation.stage {
                 Stage::Unstarted => div().into_any_element(),
-                Stage::Started { session, .. } => turn::turn(session, index).into_any_element(),
+                Stage::Started {
+                    session, replies, ..
+                } => rows::row(session, replies, conversation.provider.name(), index, cx),
             }),
         );
         div()
@@ -198,7 +234,7 @@ impl Render for Conversation {
             .flex_col()
             .flex_1()
             .min_h_0()
-            .child(turns.flex_1().min_h_0())
+            .child(rows.flex_1().min_h_0())
             .child(in_column(footer).flex_none().pt_2().pb_5())
     }
 }

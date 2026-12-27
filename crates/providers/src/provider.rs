@@ -33,9 +33,9 @@ impl Provider {
 
     pub fn start(&self, folder: PathBuf, request: Arc<str>) -> (Agent, Events) {
         let executable = self.executable.clone();
-        let (agent, events) = agent::connect(|requests, events| {
+        let (agent, events) = agent::connect(|requests, outbox| {
             self.agent_io
-                .spawn(claude::run(executable, folder, requests, events))
+                .spawn(claude::run(executable, folder, requests, outbox))
         });
         agent.send(request);
         (agent, events)

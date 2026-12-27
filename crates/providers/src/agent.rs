@@ -1,3 +1,4 @@
+use crate::outbox::Outbox;
 use session_model::Event;
 use std::{future::Future, sync::Arc};
 use tokio::{
@@ -5,21 +6,19 @@ use tokio::{
     task::JoinHandle,
 };
 
-const UNREAD_EVENTS: usize = 64;
-
 pub struct Agent {
     requests: mpsc::Sender<Arc<str>>,
     process: JoinHandle<()>,
 }
 
-pub struct Events(mpsc::Receiver<Event>);
+pub struct Events(mpsc::Receiver<Vec<Event>>);
 
 pub(crate) fn connect(
-    run: impl FnOnce(mpsc::Receiver<Arc<str>>, mpsc::Sender<Event>) -> JoinHandle<()>,
+    run: impl FnOnce(mpsc::Receiver<Arc<str>>, Outbox) -> JoinHandle<()>,
 ) -> (Agent, Events) {
     let (requests, unsent_requests) = mpsc::channel(1);
-    let (new_events, events) = mpsc::channel(UNREAD_EVENTS);
-    let process = run(unsent_requests, new_events);
+    let (outbox, events) = Outbox::new();
+    let process = run(unsent_requests, outbox);
     (Agent { requests, process }, Events(events))
 }
 
@@ -42,7 +41,7 @@ impl Agent {
 }
 
 impl Events {
-    pub async fn next(&mut self) -> Option<Event> {
+    pub async fn next(&mut self) -> Option<Vec<Event>> {
         self.0.recv().await
     }
 }

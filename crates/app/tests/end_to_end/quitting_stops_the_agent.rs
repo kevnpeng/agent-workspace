@@ -1,11 +1,6 @@
-use crate::driver::{Folder, open_folder, send, start, wait_until_shown};
+use crate::driver::{Folder, open_folder, send, start, wait_until, wait_until_shown};
 use gpui_kit::TestAppContext;
-use std::{
-    fs,
-    process::Command,
-    thread,
-    time::{Duration, Instant},
-};
+use std::{fs, process::Command};
 
 const ZOMBIE: char = 'Z';
 
@@ -29,14 +24,6 @@ async fn quitting_stops_an_agent_in_the_middle_of_a_turn(cx: &mut TestAppContext
         folder.path().join("cleaned-up").exists(),
         "the agent had no chance to stop what it was running"
     );
-}
-
-fn wait_until(problem: &str, is_done: impl Fn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !is_done() {
-        assert!(Instant::now() < deadline, "{problem}");
-        thread::sleep(Duration::from_millis(10));
-    }
 }
 
 fn is_running(process_id: &str) -> bool {

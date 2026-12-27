@@ -35,8 +35,8 @@ fn a_follow_up_adds_to_the_latest_turn() {
     assert_eq!(session.status(), &Status::Ready);
     assert_eq!(requests(&session), ["one"]);
     assert_eq!(
-        entries(&session, 0),
-        [Entry::Reply("The build passed.".into())]
+        answers(&session),
+        [&Entry::Reply("The build passed.".into())]
     );
 }
 
@@ -62,10 +62,10 @@ fn a_failed_turn_says_why_and_can_be_followed_by_another() {
         outcome: Err("The model is busy.".into()),
     });
     assert_eq!(
-        entries(&session, 0),
+        answers(&session),
         [
-            Entry::Reply("Looking.".into()),
-            Entry::Failure("The model is busy.".into()),
+            &Entry::Reply("Looking.".into()),
+            &Entry::Failure("The model is busy.".into()),
         ]
     );
     assert_eq!(session.send("two".into()), Ok(()));
@@ -81,7 +81,7 @@ fn a_failure_during_a_turn_does_not_end_it() {
     session.apply(FINISHED_ANSWER);
     assert_eq!(session.status(), &Status::Ready);
     assert_eq!(
-        entries(&session, 0),
+        session.entries()[1..],
         [Entry::Failure("A hook blocked this.".into())]
     );
 }
@@ -110,12 +110,25 @@ fn answered(request: &str) -> Session {
 }
 
 fn requests(session: &Session) -> Vec<&str> {
-    (0..session.turn_count())
-        .filter_map(|index| session.turn(index))
-        .map(|turn| &**turn.request())
+    session
+        .entries()
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Request { text, .. } => Some(&**text),
+            Entry::Writing(_)
+            | Entry::Reply(_)
+            | Entry::Look(_)
+            | Entry::Step(_)
+            | Entry::MemoryChange(_)
+            | Entry::Failure(_) => None,
+        })
         .collect()
 }
 
-fn entries(session: &Session, index: usize) -> &[Entry] {
-    session.turn(index).expect("the turn exists").entries()
+fn answers(session: &Session) -> Vec<&Entry> {
+    session
+        .entries()
+        .iter()
+        .filter(|entry| !matches!(entry, Entry::Request { .. }))
+        .collect()
 }
