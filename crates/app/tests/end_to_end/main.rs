@@ -2,6 +2,7 @@ mod a_failure_says_what_went_wrong;
 mod a_folder_can_be_opened_at_launch;
 mod a_line_shows_where_the_agents_memory_starts;
 mod a_message_gets_a_reply;
+mod a_missed_result_does_not_look_like_running;
 mod driver;
 mod idle_app_draws_no_frames;
 mod nothing_runs_until_it_is_allowed;

@@ -1,9 +1,9 @@
 use super::{
     approvals,
     messages::{
-        Assistant, BackgroundEnd, BackgroundStatus, Block, Decision, Delta, EndOfTurn, Message,
-        NotRun, Origin, Partial, PartialEvent, Question, Request, ResultBlock, ResultContent,
-        ResultMeta, System, TurnResult, Unreadable, UnreadableType, User,
+        Assistant, BackgroundEnd, BackgroundStatus, Block, Decision, Delta, EndOfTurn, IsError,
+        Message, NotRun, Origin, Partial, PartialEvent, Question, Request, ResultBlock,
+        ResultContent, ResultMeta, System, TurnResult, Unreadable, UnreadableType, User,
     },
     tools::{self, ProjectFolder},
 };
@@ -119,6 +119,7 @@ impl BackgroundEnd {
             BackgroundStatus::Completed => StepResult::Done,
             BackgroundStatus::Failed => StepResult::Failed,
             BackgroundStatus::Stopped => StepResult::Stopped,
+            BackgroundStatus::Other => StepResult::Unknown,
         };
         self.tool_use_id.map(|id| Event::StepEnded {
             id: id.into(),
@@ -156,16 +157,21 @@ impl User {
                     tool_use_id,
                     is_error,
                 } => {
-                    let result = if is_error.unwrap_or(false) {
-                        let meta = self.tool_result_meta.iter().find(|it| it.id == tool_use_id);
-                        meta.map_or(StepResult::Failed, ResultMeta::why_it_failed)
-                    } else {
-                        tools::result(&self.tool_use_result, folder)?
+                    let id = tool_use_id.as_str().into();
+                    if tools::moved_to_background(&self.tool_use_result) {
+                        return Some(Event::StepMovedToBackground { id });
+                    }
+                    let result = match is_error {
+                        Some(IsError::Known(true)) => {
+                            let meta = self.tool_result_meta.iter().find(|it| it.id == tool_use_id);
+                            meta.map_or(StepResult::Failed, ResultMeta::why_it_failed)
+                        }
+                        Some(IsError::Known(false)) | None => {
+                            tools::result(&self.tool_use_result, folder)
+                        }
+                        Some(IsError::Unreadable(_)) => StepResult::Unknown,
                     };
-                    Some(Event::StepEnded {
-                        id: tool_use_id.into(),
-                        result,
-                    })
+                    Some(Event::StepEnded { id, result })
                 }
                 ResultBlock::Other => None,
             })

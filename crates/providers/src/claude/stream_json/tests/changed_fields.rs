@@ -1,7 +1,7 @@
 use super::*;
 use serde_json::{Value, json};
-use session_model::Approval;
-use std::{fs, path::Path};
+use session_model::{Answer, Approval, AskedBy, Entry, LookState, Problem, Session, StepState};
+use std::{fs, mem, path::Path, sync::Arc};
 
 const PROJECT: &str = "/recording/project";
 const NEVER_SHOWN: [&str; 4] = ["description", "limit", "offset", "timeout"];
@@ -71,52 +71,154 @@ fn a_result_always_ends_the_turn() {
     }
 }
 
+#[test]
+fn a_step_ends_with_its_turn_and_shows_any_result_it_gave() {
+    let folder = ProjectFolder::new(PROJECT.into());
+    let read = |line: &Value| receive(&line.to_string(), &folder).events;
+    for recording in recordings() {
+        let mut events: Vec<_> = recording.iter().map(read).collect();
+        for (index, line) in recording.iter().enumerate() {
+            let unchanged: &[&str] = match line["type"].as_str() {
+                Some("user" | "control_cancel_request") => &[],
+                Some("system") => &["/type", "/subtype", "/tool_use_id"],
+                _ => continue,
+            };
+            for (path, changed) in changes(line, unchanged) {
+                let original = mem::replace(&mut events[index], read(&changed));
+                let session = session_after(&events);
+                assert!(
+                    session.approvals().is_empty() && !session.entries().iter().any(is_unfinished),
+                    "{path} of {line} leaves {:#?} and {:#?}",
+                    session.approvals(),
+                    session.entries()
+                );
+                assert_eq!(
+                    session.entries().iter().map(unknown_results).sum::<usize>(),
+                    steps_without_a_known_result(&events),
+                    "{path} of {line} gives {:#?}",
+                    session.entries()
+                );
+                events[index] = original;
+            }
+        }
+    }
+}
+
+fn session_after(events: &[Vec<Event>]) -> Session {
+    let mut session = Session::start("one".into());
+    for event in events.iter().flatten() {
+        session.apply(event.clone());
+        if let Event::ApprovalRequested(approval) = event
+            && approval.asked_by == AskedBy::Subagent
+        {
+            session.answer(&approval.id, Answer::AllowOnce);
+        }
+    }
+    session
+}
+
+fn steps_without_a_known_result(events: &[Vec<Event>]) -> usize {
+    let has_a_known_result = |step: &Arc<str>| {
+        events.iter().flatten().any(|event| {
+            matches!(event, Event::StepEnded { id, result }
+                if id == step && *result != StepResult::Unknown)
+        })
+    };
+    events
+        .iter()
+        .flatten()
+        .filter(|event| matches!(event, Event::StepStarted { id, .. } if !has_a_known_result(id)))
+        .count()
+}
+
+fn unknown_results(entry: &Entry) -> usize {
+    match entry {
+        Entry::Step(step) => usize::from(step.state == StepState::Ended(StepResult::Unknown)),
+        Entry::Look(look) => match look.state() {
+            LookState::Unfinished {
+                targets,
+                problem: Problem::Unknown,
+            } => targets,
+            LookState::Unfinished { .. }
+            | LookState::Running
+            | LookState::Waiting
+            | LookState::Done => 0,
+        },
+        Entry::Request { .. }
+        | Entry::Writing(_)
+        | Entry::Reply(_)
+        | Entry::MemoryChange(_)
+        | Entry::Stopped
+        | Entry::Failure(_) => 0,
+    }
+}
+
+fn is_unfinished(entry: &Entry) -> bool {
+    match entry {
+        Entry::Step(step) => matches!(step.state, StepState::Running | StepState::Waiting),
+        Entry::Look(look) => matches!(look.state(), LookState::Running | LookState::Waiting),
+        Entry::Request { .. }
+        | Entry::Writing(_)
+        | Entry::Reply(_)
+        | Entry::MemoryChange(_)
+        | Entry::Stopped
+        | Entry::Failure(_) => false,
+    }
+}
+
 fn changed_lines(kind: &str, unchanged: &[&str]) -> Vec<Changed> {
     let folder = ProjectFolder::new(PROJECT.into());
     let mut changed = Vec::new();
-    for line in recorded_lines().iter().filter(|line| line["type"] == kind) {
-        let earlier = receive(&line.to_string(), &folder);
-        for path in fields_in(line) {
-            if unchanged.contains(&path.as_str()) {
-                continue;
-            }
-            for replacement in [
-                None,
-                Some(Value::Null),
-                Some(json!(1234)),
-                Some(json!("something else")),
-                Some(json!(["something", "else"])),
-                Some(json!({"something": "else"})),
-            ] {
-                let Some(line) = with_field(line, &path, replacement) else {
-                    continue;
-                };
-                let Received { events, refused } = receive(&line.to_string(), &folder);
-                changed.push(Changed {
-                    line,
-                    path: path.clone(),
-                    events,
-                    refused,
-                    earlier_events: earlier.events.clone(),
-                });
-            }
+    let recorded = recordings().concat();
+    for original in recorded.iter().filter(|line| line["type"] == kind) {
+        let earlier = receive(&original.to_string(), &folder);
+        for (path, line) in changes(original, unchanged) {
+            let Received { events, refused } = receive(&line.to_string(), &folder);
+            changed.push(Changed {
+                line,
+                path,
+                events,
+                refused,
+                earlier_events: earlier.events.clone(),
+            });
         }
     }
     assert!(!changed.is_empty(), "no {kind} line was recorded");
     changed
 }
 
-fn recorded_lines() -> Vec<Value> {
+fn changes(line: &Value, unchanged: &[&str]) -> Vec<(String, Value)> {
+    let replacements = [
+        None,
+        Some(Value::Null),
+        Some(json!(1234)),
+        Some(json!("something else")),
+        Some(json!(["something", "else"])),
+        Some(json!({"something": "else"})),
+    ];
+    fields_in(line)
+        .into_iter()
+        .filter(|path| !unchanged.contains(&path.as_str()))
+        .flat_map(|path| {
+            replacements.iter().filter_map(move |replacement| {
+                let changed = with_field(line, &path, replacement.clone())?;
+                Some((path.clone(), changed))
+            })
+        })
+        .collect()
+}
+
+fn recordings() -> Vec<Vec<Value>> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/recordings");
     fs::read_dir(folder)
         .expect("there are recordings")
-        .flat_map(|file| {
+        .map(|file| {
             let path = file.expect("the folder is readable").path();
             let recording = fs::read_to_string(path).expect("the recording is readable");
             recording
                 .lines()
                 .map(|line| serde_json::from_str(line).expect("the line is valid JSON"))
-                .collect::<Vec<_>>()
+                .collect()
         })
         .collect()
 }

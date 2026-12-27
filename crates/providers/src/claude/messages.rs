@@ -39,16 +39,19 @@ pub enum System {
 #[derive(Deserialize)]
 pub struct BackgroundEnd {
     pub tool_use_id: Option<String>,
+    #[serde(default, deserialize_with = "if_readable")]
     pub status: BackgroundStatus,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BackgroundStatus {
     Completed,
     Failed,
-    #[serde(other)]
     Stopped,
+    #[default]
+    #[serde(other)]
+    Other,
 }
 
 #[derive(Deserialize)]
@@ -217,10 +220,17 @@ pub enum ResultContent {
 pub enum ResultBlock {
     ToolResult {
         tool_use_id: String,
-        is_error: Option<bool>,
+        is_error: Option<IsError>,
     },
     #[serde(other)]
     Other,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub enum IsError {
+    Known(bool),
+    Unreadable(IgnoredAny),
 }
 
 #[derive(Deserialize)]

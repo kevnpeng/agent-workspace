@@ -6,6 +6,7 @@ use session_model::{
 };
 
 const VERB_WIDTH: Pixels = px(74.);
+const RESULT_UNKNOWN: &str = "result unknown";
 
 enum Subject {
     Code(SharedString),
@@ -47,12 +48,15 @@ pub fn look(look: &Look) -> Div {
                 Problem::Failed => "failed",
                 Problem::Denied => "denied",
                 Problem::Stopped => "stopped",
+                Problem::Unknown => "unknown",
                 Problem::Mixed => "unfinished",
             };
-            Remark::Word(if targets == 1 {
-                word.into()
-            } else {
+            Remark::Word(if targets > 1 {
                 format!("{unfinished} {word}").into()
+            } else if problem == Problem::Unknown {
+                RESULT_UNKNOWN.into()
+            } else {
+                word.into()
             })
         }
     };
@@ -74,6 +78,7 @@ pub fn step(Step { work, state }: &Step) -> Div {
         StepState::Ended(StepResult::Denied) => (asked, Remark::Word("denied".into())),
         StepState::Ended(StepResult::Failed) => (tried, Remark::Word("failed".into())),
         StepState::Ended(StepResult::Stopped) => (asked, Remark::Word("stopped".into())),
+        StepState::Ended(StepResult::Unknown) => (asked, Remark::Word(RESULT_UNKNOWN.into())),
     };
     line(verb, subject(work), remark)
 }

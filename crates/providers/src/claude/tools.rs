@@ -156,15 +156,14 @@ fn settings_except(shown: &[&str], input: &Value) -> Vec<Setting> {
     }
 }
 
-pub fn result(details: &Value, folder: &ProjectFolder) -> Option<StepResult> {
-    let runs_in_the_background = field(details, |launched: Launched| {
-        launched.is_async || launched.background_task_id.is_some()
-    });
-    if runs_in_the_background == Some(true) {
-        return None;
-    }
+pub fn moved_to_background(details: &Value) -> bool {
+    let is_launch = |launched: Launched| launched.is_async || launched.background_task_id.is_some();
+    field(details, is_launch).unwrap_or(false)
+}
+
+pub fn result(details: &Value, folder: &ProjectFolder) -> StepResult {
     let changed = field(details, |changed: Changed| changed.file_change(folder));
-    Some(changed.map_or(StepResult::Done, StepResult::Changed))
+    changed.map_or(StepResult::Done, StepResult::Changed)
 }
 
 fn field<T: DeserializeOwned, R>(value: &Value, read: impl FnOnce(T) -> R) -> Option<R> {
@@ -295,26 +294,26 @@ mod tests {
         ] {
             assert_eq!(
                 result(&details, &folder()),
-                Some(StepResult::Changed(FileChange {
+                StepResult::Changed(FileChange {
                     file: file.into(),
                     kind,
                     added,
                     removed,
-                }))
+                })
             );
         }
     }
 
     #[test]
-    fn a_step_in_the_background_has_not_ended() {
+    fn only_a_launch_moves_to_the_background() {
         for (details, expected) in [
-            (json!({"isAsync": true, "status": "async_launched"}), None),
-            (json!({"stdout": "", "backgroundTaskId": "b1"}), None),
-            (json!({"stdout": "ok"}), Some(StepResult::Done)),
-            (json!("plain text"), Some(StepResult::Done)),
-            (Value::Null, Some(StepResult::Done)),
+            (json!({"isAsync": true, "status": "async_launched"}), true),
+            (json!({"stdout": "", "backgroundTaskId": "b1"}), true),
+            (json!({"stdout": "ok"}), false),
+            (json!("plain text"), false),
+            (Value::Null, false),
         ] {
-            assert_eq!(result(&details, &folder()), expected, "{details}");
+            assert_eq!(moved_to_background(&details), expected, "{details}");
         }
     }
 }

@@ -9,6 +9,7 @@ use session_model::{
     Setting, StartedBy, StepResult, Target, Work,
 };
 
+const SERVE: &str = "touch serving; sleep 60";
 const BUILD: &str = "sh -c 'until [ -e go ]; do sleep 0.05; done; exit 4'";
 
 pub fn all() -> Vec<Session> {
@@ -17,6 +18,7 @@ pub fn all() -> Vec<Session> {
         running_commands(),
         stopping_a_reply(),
         stopping_at_a_question(),
+        stopping_a_command(),
         working_in_the_background(),
         asking_a_subagent(),
     ]
@@ -163,6 +165,31 @@ fn stopping_at_a_question() -> Session {
     }
 }
 
+fn stopping_a_command() -> Session {
+    Session {
+        name: "stopping_a_command",
+        request: "Serve the site",
+        conversations: conversation(
+            "Serve the site",
+            vec![tool("serve", "Bash", json!({"command": SERVE}))],
+        ),
+        responses: vec![
+            (Cue::Asked("serve"), Response::Answer(Answer::AllowOnce)),
+            (
+                Cue::Asked("serve"),
+                Response::StopTurnOnceCreated("serving"),
+            ),
+        ],
+        expected: vec![
+            Event::TurnStarted,
+            started("serve", run(SERVE)),
+            asked("serve", run(SERVE), Grant::ThisCommand(SERVE.into())),
+            ended("serve", StepResult::Stopped),
+            stopped(),
+        ],
+    }
+}
+
 fn working_in_the_background() -> Session {
     Session {
         name: "working_in_the_background",
@@ -193,6 +220,7 @@ fn working_in_the_background() -> Session {
                 }],
                 ..approval("build", run(BUILD), Grant::ThisCommand(BUILD.into()))
             }),
+            Event::StepMovedToBackground { id: "build".into() },
             Event::Writing("The build is running.".into()),
             Event::Replied("The build is running.".into()),
             finished(StartedBy::User),

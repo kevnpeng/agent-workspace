@@ -18,6 +18,9 @@ pub enum Event {
         id: Arc<str>,
         result: StepResult,
     },
+    StepMovedToBackground {
+        id: Arc<str>,
+    },
     ApprovalRequested(Approval),
     ApprovalWithdrawn {
         id: Arc<str>,

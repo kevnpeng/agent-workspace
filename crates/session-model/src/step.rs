@@ -29,6 +29,7 @@ pub enum StepResult {
     Failed,
     Denied,
     Stopped,
+    Unknown,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

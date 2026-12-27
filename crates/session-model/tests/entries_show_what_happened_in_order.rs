@@ -126,6 +126,8 @@ fn a_step_can_end_after_its_turn() {
     let mut session = Session::start("one".into());
     let task = Work::Delegate("Find callers".into());
     session.apply(started("agent", Action::Work(task.clone())));
+    let moved = Event::StepMovedToBackground { id: "agent".into() };
+    assert_eq!(session.apply(moved), 1);
     session.apply(Event::Replied("I'll report back.".into()));
     session.apply(Event::TurnEnded {
         started_by: StartedBy::User,
@@ -137,6 +139,88 @@ fn a_step_can_end_after_its_turn() {
     assert_eq!(
         session.entries()[1],
         step(&task, StepState::Ended(StepResult::Done))
+    );
+}
+
+#[test]
+fn a_step_whose_end_was_missed_has_an_unknown_result() {
+    let command = Work::Run("npm test".into());
+    for outcome in [
+        Outcome::Finished,
+        Outcome::Stopped,
+        Outcome::Failed("The connection dropped.".into()),
+    ] {
+        let mut session = Session::start("one".into());
+        session.apply(started("a", Action::Work(command.clone())));
+        session.apply(started("b", read("deliver.ts")));
+        session.apply(Event::Replied("All tests pass.".into()));
+        let changed = session.apply(Event::TurnEnded {
+            started_by: StartedBy::User,
+            outcome,
+        });
+
+        assert_eq!(changed, 1);
+        let [_, missed, Entry::Look(look), ..] = session.entries() else {
+            panic!("{:?}", session.entries());
+        };
+        assert_eq!(
+            *missed,
+            step(&command, StepState::Ended(StepResult::Unknown))
+        );
+        assert_eq!(look.state(), unfinished(1, Problem::Unknown));
+    }
+}
+
+#[test]
+fn only_background_steps_keep_running_after_a_turn() {
+    let command = Work::Run("npm test".into());
+    let task = Work::Delegate("Find callers".into());
+    let mut session = Session::start("one".into());
+    session.apply(started("a", Action::Work(command.clone())));
+    session.apply(started("agent", Action::Work(task.clone())));
+    session.apply(Event::StepMovedToBackground { id: "agent".into() });
+    session.apply(turn_finished());
+
+    assert_eq!(
+        session.entries()[1..],
+        [
+            step(&command, StepState::Ended(StepResult::Unknown)),
+            step(&task, StepState::Running),
+        ]
+    );
+}
+
+#[test]
+fn a_late_result_replaces_an_unknown_one() {
+    let command = Work::Run("npm test".into());
+    for missed in [turn_finished(), ended("a", StepResult::Unknown)] {
+        let mut session = Session::start("one".into());
+        session.apply(started("a", Action::Work(command.clone())));
+        session.apply(missed);
+        assert_eq!(session.apply(ended("a", StepResult::Failed)), 1);
+        session.apply(ended("a", StepResult::Done));
+        session.apply(Event::SessionEnded {
+            reason: "It stopped.".into(),
+        });
+        assert_eq!(
+            session.entries()[1],
+            step(&command, StepState::Ended(StepResult::Failed))
+        );
+    }
+}
+
+#[test]
+fn an_unknown_result_stays_unknown_when_the_session_ends() {
+    let command = Work::Run("npm test".into());
+    let mut session = Session::start("one".into());
+    session.apply(started("a", Action::Work(command.clone())));
+    session.apply(turn_finished());
+    session.apply(Event::SessionEnded {
+        reason: "It stopped.".into(),
+    });
+    assert_eq!(
+        session.entries()[1],
+        step(&command, StepState::Ended(StepResult::Unknown))
     );
 }
 
@@ -243,6 +327,13 @@ fn a_look_being_tried_again_has_not_failed() {
         assert_eq!(look(&session).state(), LookState::Running);
         session.apply(ended(id, StepResult::Failed));
         assert_eq!(look(&session).state(), unfinished(1, Problem::Failed));
+    }
+}
+
+fn turn_finished() -> Event {
+    Event::TurnEnded {
+        started_by: StartedBy::User,
+        outcome: Outcome::Finished,
     }
 }
 
