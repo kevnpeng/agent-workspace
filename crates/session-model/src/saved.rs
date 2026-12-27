@@ -5,6 +5,13 @@ use alloc::{collections::BTreeMap, sync::Arc, vec::Vec};
 pub struct Progress {
     pub resume_from: Option<Arc<str>>,
     pub in_a_turn: bool,
+    pub agent: Option<AgentProcess>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AgentProcess {
+    pub id: u32,
+    pub started_at: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

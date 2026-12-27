@@ -44,12 +44,17 @@ impl Folder {
     }
 
     pub fn change_what_is_saved(&self, change: &str) {
-        let changed = Command::new("sqlite3")
+        self.read_what_is_saved(change);
+    }
+
+    pub fn read_what_is_saved(&self, query: &str) -> String {
+        let answer = Command::new("sqlite3")
             .arg(self.sessions())
-            .arg(change)
-            .status()
+            .arg(query)
+            .output()
             .expect("sqlite3 runs");
-        assert!(changed.success(), "{change}");
+        assert!(answer.status.success(), "{query}: {answer:?}");
+        String::from_utf8(answer.stdout).expect("the answer is text")
     }
 
     fn sessions(&self) -> PathBuf {

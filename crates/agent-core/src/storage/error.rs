@@ -8,6 +8,7 @@ use std::{
 #[derive(Debug)]
 pub enum StorageError {
     InUse,
+    InUseByAgent { process_id: u32 },
     FromANewerVersion,
     Damaged(&'static str),
     Folder(io::Error),
@@ -18,6 +19,10 @@ impl Display for StorageError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::InUse => write!(formatter, "another Marimba is using them"),
+            Self::InUseByAgent { process_id } => write!(
+                formatter,
+                "an agent from last time is still running (process {process_id})"
+            ),
             Self::FromANewerVersion => write!(formatter, "a newer Marimba saved them"),
             Self::Damaged(problem) => write!(formatter, "the saved data is damaged ({problem})"),
             Self::Folder(error) => write!(formatter, "{error}"),

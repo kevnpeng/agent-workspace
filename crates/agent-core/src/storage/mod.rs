@@ -1,6 +1,7 @@
 mod database;
 mod entries;
 mod error;
+mod leftover_agents;
 
 pub use error::StorageError;
 
@@ -50,6 +51,7 @@ struct ChangedSession {
 impl Storage {
     pub fn open(file: &Path) -> Result<Self, StorageError> {
         let connection = database::open(file)?;
+        leftover_agents::end(&connection)?;
         let last_id = database::last_session(&connection)?.map_or(0, |last| last.id.0);
         Ok(Self(Arc::new(Shared {
             connection: Mutex::new(connection),

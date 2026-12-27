@@ -7,6 +7,7 @@ use std::{fs, time::Duration};
 const RESTS_AFTER: Duration = Duration::from_secs(2 * 60);
 const ALMOST_RESTING: Duration = Duration::from_secs(2 * 60 - 1);
 const HOUR: Duration = Duration::from_secs(60 * 60);
+const AGENTS_TO_END: &str = "SELECT count(process_id) FROM session";
 const GREETED: [&str; 2] = ["Say hello", "Hello."];
 const ASKING: [&str; 11] = [
     "Ask to run make",
@@ -30,12 +31,16 @@ async fn an_idle_agent_is_stopped_and_the_next_message_goes_on(cx: &mut TestAppC
     send("Say hello", window, cx);
     wait_until_shown(&GREETED, window, cx).await;
     let agent = agent(&folder);
+    let saved = folder.copy_of_what_is_saved("running-as-saved");
+    assert_eq!(saved.read_what_is_saved(AGENTS_TO_END), "1\n");
 
     cx.executor().advance_clock(ALMOST_RESTING);
     assert!(is_running(&agent));
     cx.executor().advance_clock(RESTS_AFTER - ALMOST_RESTING);
     wait_until("the idle agent kept running", || !is_running(&agent));
     assert_eq!(shown(window, cx), GREETED);
+    let saved = folder.copy_of_what_is_saved("resting-as-saved");
+    assert_eq!(saved.read_what_is_saved(AGENTS_TO_END), "0\n");
 
     send("Repeat what I said", window, cx);
     let repeated = ["Repeat what I said", "Say hello."];

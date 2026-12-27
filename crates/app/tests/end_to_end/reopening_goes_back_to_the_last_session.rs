@@ -98,7 +98,7 @@ async fn a_turn_cut_off_by_a_crash_does_not_claim_the_agent_stopped(
             "make",
             "result unknown",
             "Cut off",
-            "Marimba closed before this turn ended, so Claude may have carried on without it.",
+            "Marimba closed before this turn ended, so Claude may have carried on until you reopened Marimba.",
         ]
     );
 }

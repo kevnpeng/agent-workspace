@@ -4,7 +4,7 @@ use crate::{
     event::{Event, Outcome, StartedBy},
     history::History,
     open_steps::OpenSteps,
-    saved::{Progress, SavedSession, Unsaved},
+    saved::{AgentProcess, Progress, SavedSession, Unsaved},
     step::{Action, Step, StepResult, StepState, Target},
 };
 use alloc::{sync::Arc, vec::Vec};
@@ -19,6 +19,7 @@ pub struct Session {
     approvals: Vec<Approval>,
     allowed: Vec<Grant>,
     resume_from: Option<Arc<str>>,
+    agent: Option<AgentProcess>,
     status: Status,
     saved_progress: Progress,
 }
@@ -53,6 +54,7 @@ impl Session {
             approvals: Vec::new(),
             allowed: Vec::new(),
             resume_from: saved.progress.resume_from.clone(),
+            agent: None,
             status: Status::Ready,
             saved_progress: saved.progress,
         };
@@ -139,6 +141,14 @@ impl Session {
         Some(approval)
     }
 
+    pub fn agent_started(&mut self, agent: AgentProcess) {
+        self.agent = Some(agent);
+    }
+
+    pub fn agent_rested(&mut self) {
+        self.agent = None;
+    }
+
     pub fn close(&mut self) {
         let was_in_a_turn = self.is_in_a_turn();
         self.stop_everything();
@@ -160,6 +170,7 @@ impl Session {
         let progress = Progress {
             resume_from: self.resume_from.clone(),
             in_a_turn: self.is_in_a_turn(),
+            agent: self.agent,
         };
         if entries.is_empty() && progress == self.saved_progress {
             return None;
@@ -294,6 +305,7 @@ impl Session {
     }
 
     fn lose_the_agent(&mut self, reason: Arc<str>) -> usize {
+        self.agent = None;
         let lost_work = !self.is_idle();
         let first_changed = self.stop_everything();
         if lost_work {

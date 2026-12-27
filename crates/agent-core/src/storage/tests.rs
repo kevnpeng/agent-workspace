@@ -1,7 +1,7 @@
 use super::*;
 use session_model::{
-    Action, ChangeKind, Event, FileChange, Look, MemoryChange, Progress, Session, Step, StepResult,
-    StepState, Target, Work,
+    Action, AgentProcess, ChangeKind, Event, FileChange, Look, MemoryChange, Progress, Session,
+    Step, StepResult, StepState, Target, Work,
 };
 use std::{env, fs, process};
 
@@ -146,6 +146,10 @@ fn a_changed_entry_replaces_the_earlier_one() {
     let progress = Progress {
         resume_from: Some("agent-1".into()),
         in_a_turn: true,
+        agent: Some(AgentProcess {
+            id: u32::MAX,
+            started_at: u64::from(u32::MAX) + 1,
+        }),
     };
     storage.change_session(
         id,
@@ -241,6 +245,61 @@ fn only_one_app_uses_the_file_at_a_time() {
     assert!(matches!(Storage::open(&file.0), Err(StorageError::InUse)));
     drop(storage);
     file.open();
+}
+
+#[test]
+fn an_agent_that_is_gone_is_forgotten() {
+    let file = File::new("gone");
+    let storage = file.open();
+    let id = storage.new_session();
+    let mut saved = unsaved(vec![request(1)]);
+    saved.progress.agent = Some(AgentProcess {
+        id: process::id(),
+        started_at: 0,
+    });
+    storage.change_session(id, Path::new("/code"), saved);
+    storage.write().expect("the session is saved");
+    drop(storage);
+
+    let saved = file.open().load(id).expect("the session loads");
+    assert_eq!(saved.progress, Progress::default());
+    assert_eq!(saved.latest, [request(1)]);
+}
+
+#[test]
+fn sessions_from_the_first_version_go_on() {
+    let file = File::new("first-version");
+    fs::create_dir_all(file.0.parent().expect("it is in a folder")).expect("it is writable");
+    let connection = Connection::open(&file.0).expect("the file opens");
+    connection
+        .execute_batch(database::FIRST_TABLES)
+        .expect("the tables are made");
+    connection
+        .execute_batch(
+            "INSERT INTO session VALUES (1, x'2f63', 'agent-1', 1);
+             INSERT INTO entry (session, position, kind, text, request_number)
+             VALUES (1, 0, 'request', 'Message 1', 1);
+             PRAGMA user_version = 1;",
+        )
+        .expect("the session is saved");
+    drop(connection);
+
+    for _ in 0..2 {
+        let storage = file.open();
+        let last = storage
+            .last_session()
+            .expect("it reads")
+            .expect("it is there");
+        assert_eq!(last.folder, Path::new("/c"));
+        let saved = storage.load(last.id).expect("the session loads");
+        assert_eq!(saved.latest, [request(1)]);
+        let progress = Progress {
+            resume_from: Some("agent-1".into()),
+            in_a_turn: true,
+            agent: None,
+        };
+        assert_eq!(saved.progress, progress);
+    }
 }
 
 #[test]

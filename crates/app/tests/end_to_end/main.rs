@@ -3,6 +3,7 @@ mod a_folder_can_be_opened_at_launch;
 mod a_line_shows_where_the_agents_memory_starts;
 mod a_message_gets_a_reply;
 mod a_missed_result_does_not_look_like_running;
+mod an_agent_that_outlived_the_app_is_ended;
 mod driver;
 mod idle_agents_are_stopped;
 mod idle_app_draws_no_frames;

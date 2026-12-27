@@ -1,6 +1,6 @@
 use session_model::{
-    Action, Entry, Event, Look, Outcome, Progress, SavedSession, Session, StartedBy, Step,
-    StepResult, StepState, Target, Work,
+    Action, AgentProcess, Entry, Event, Look, Outcome, Progress, SavedSession, Session, StartedBy,
+    Step, StepResult, StepState, Target, Work,
 };
 use std::sync::Arc;
 
@@ -135,6 +135,30 @@ fn only_what_changed_needs_saving() {
 }
 
 #[test]
+fn the_agents_process_is_saved_until_it_is_known_to_have_stopped() {
+    let process = AgentProcess {
+        id: 7,
+        started_at: 70,
+    };
+    let stopped: [(fn(&mut Session), _); 4] = [
+        (Session::agent_rested, None),
+        (|session| _ = session.apply(crashed()), None),
+        (|session| _ = session.apply(lost()), None),
+        (Session::close, Some(process)),
+    ];
+    for (stop, left) in stopped {
+        let mut session = answered();
+        session.take_unsaved();
+        session.agent_started(process);
+        let saved = |session: &mut Session| session.take_unsaved().map(|new| new.progress.agent);
+        assert_eq!(saved(&mut session), Some(Some(process)));
+        stop(&mut session);
+        let now = saved(&mut session).unwrap_or(Some(process));
+        assert_eq!(now, left);
+    }
+}
+
+#[test]
 fn a_session_that_was_never_closed_says_its_turn_was_cut_off() {
     for (in_a_turn, added) in [(false, vec![]), (true, vec![Entry::CutOff])] {
         let mut session = Session::restore(saved(in_a_turn));
@@ -232,6 +256,7 @@ fn saved(in_a_turn: bool) -> SavedSession {
         progress: Progress {
             resume_from: Some("agent-1".into()),
             in_a_turn,
+            agent: None,
         },
         requests: 7,
         first_loaded: 100,

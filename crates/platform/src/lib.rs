@@ -1,4 +1,4 @@
 pub mod folder;
 mod process;
 
-pub use process::terminate;
+pub use process::{end, started_at, terminate};

@@ -40,14 +40,9 @@ impl Provider {
 
     pub fn start(&self, launch: Launch, request: Arc<str>) -> (Agent, Events) {
         let executable = self.executable.clone();
-        agent::connect(request, |instructions, stop_turn, outbox| {
-            self.agent_io.spawn(claude::run(
-                executable,
-                launch,
-                instructions,
-                stop_turn,
-                outbox,
-            ))
+        agent::connect(request, |connection| {
+            self.agent_io
+                .spawn(claude::run(executable, launch, connection))
         })
     }
 }

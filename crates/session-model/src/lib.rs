@@ -14,6 +14,6 @@ mod step;
 pub use approval::{Answer, Approval, AskedBy, Change, Grant, Setting};
 pub use entry::{Entry, Look, LookState, Problem};
 pub use event::{Event, MemoryChange, Outcome, StartedBy};
-pub use saved::{Progress, SavedSession, Unsaved};
+pub use saved::{AgentProcess, Progress, SavedSession, Unsaved};
 pub use session::Session;
 pub use step::{Action, ChangeKind, FileChange, Step, StepResult, StepState, Target, Work};
