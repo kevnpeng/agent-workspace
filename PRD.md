@@ -10,7 +10,7 @@ A fast, open-source macOS workspace for coding with AI agents. It brings Claude,
 
 - Each provider has its own app, so work is scattered.
 - Rules and skills are set up separately for each provider and drift apart.
-- Reviewing agent work means switching between a chat window and an editor.
+- High friction if I want to add a feature or change the UX for an open source app like T3
 
 ## Target user
 
