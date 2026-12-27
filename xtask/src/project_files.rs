@@ -1,7 +1,7 @@
+use crate::git;
 use std::{
     ffi::OsStr,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,20 +35,13 @@ pub fn kind(path: &Path) -> FileKind {
 }
 
 pub fn list() -> Result<Vec<PathBuf>, String> {
-    let output = Command::new("git")
-        .args([
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-        ])
-        .output()
-        .map_err(|error| format!("couldn't start git: {error}"))?;
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).into_owned());
-    }
-    let names = String::from_utf8(output.stdout).map_err(|error| error.to_string())?;
+    let names = git(&[
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+    ])?;
     Ok(names
         .split_terminator('\0')
         .map(PathBuf::from)

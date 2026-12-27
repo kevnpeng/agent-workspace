@@ -4,6 +4,7 @@ mod comments;
 mod dependencies;
 mod drive;
 mod lints;
+mod mutants;
 mod naming;
 mod project_files;
 mod provider_names;
@@ -56,7 +57,8 @@ fn run(arguments: &[&str]) -> Result<(), String> {
         },
         ["claude"] => claude::record(),
         ["drive"] => drive::drive(),
-        _ => Err("Usage: cargo xtask check [name] | claude | drive".into()),
+        ["mutants"] => mutants::run(),
+        _ => Err("Usage: cargo xtask check [name] | claude | drive | mutants".into()),
     }
 }
 
@@ -95,6 +97,18 @@ fn cargo_command(arguments: &[&str]) -> Command {
     let mut command = Command::new(cargo);
     command.args(arguments);
     command
+}
+
+fn git(arguments: &[&str]) -> Result<String, String> {
+    let output = Command::new("git")
+        .args(arguments)
+        .output()
+        .map_err(|error| format!("couldn't start git: {error}"))?;
+    if output.status.success() {
+        String::from_utf8(output.stdout).map_err(|error| error.to_string())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).into_owned())
+    }
 }
 
 fn report(problems: &[String]) -> Result<(), String> {
