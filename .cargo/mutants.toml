@@ -1,0 +1,5 @@
+additional_cargo_args = ["--workspace", "--locked"]
+exclude_globs = ["crates/*/tests/**", "xtask/src/{drive,main,mutants}.rs"]
+gitignore = true
+minimum_test_timeout = 120
+output = "target"

@@ -29,7 +29,7 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 | `session-model` | Session states, commands and events, with no file, network or process code | None |
 | `platform` | Code for one operating system | None |
 
-`xtask` holds the checks, and the commands that drive the app and record Claude Code. It isn't part of the app, so no crate depends on it.
+`xtask` holds the checks, and the commands that drive the app, record Claude Code and look for untested code. It isn't part of the app, so no crate depends on it.
 
 ## Rules checked by tools
 
@@ -106,6 +106,14 @@ To attach a screenshot, put `![What it shows](./target/after.png)` in its sectio
 End-to-end tests drive the real app with real Git and SQLite, and fake CLIs. They use simulated time, so they give the same result on every run. Name each test file after what it protects, such as `idle_app_draws_no_frames.rs`.
 
 Recordings of the real Claude Code check that the adapter still understands it. After a Claude Code update, run `cargo xtask claude`. It needs `claude`, but no account or tokens, because a scripted API stands in for the model. It prints fields that are new or gone, replaces the recordings if every session finishes, and fails if the app would show something else. Commit the new recordings. Don't edit them by hand.
+
+Before you open a pull request that changes Rust code, run `cargo xtask mutants` once, in the background. It breaks the code you changed since `origin/main` in small ways, and lists as `MISSED` the breaks that no test notices. A `TIMEOUT` made the tests hang, so it counts as noticed. For each `MISSED` break:
+
+- Add a test if a user could notice the break.
+- Simplify the code if the broken part isn't needed.
+- Otherwise, say why it's fine under `## Testing`. Skip breaks that only change colour or spacing.
+
+It can't make breaks that need knowledge of the app, such as hiding a warning, so still try those by hand on risky code like approvals.
 
 These limits fail the pull request:
 
