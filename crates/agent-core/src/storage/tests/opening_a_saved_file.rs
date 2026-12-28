@@ -44,25 +44,23 @@ fn an_unknown_activity_counts_as_damage() {
 fn a_file_from_another_version_is_left_alone() {
     let file = File::new("another-version");
     let id = save(&file.open(), vec![request(1)]);
-    let set_version = |version: i64| {
-        let connection = Connection::open(&file.0).expect("the file opens");
-        let current = connection
-            .pragma_query_value(None, "user_version", |row| row.get(0))
-            .expect("it has a version");
-        connection
+    let connect = || Connection::open(&file.0).expect("the file opens");
+    let version: i64 = connect()
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .expect("it has a version");
+    let change_version = |version: i64| {
+        connect()
             .pragma_update(None, "user_version", version)
             .expect("the version changes");
-        current
     };
-    let current = set_version(99);
-    for version in [99, 1] {
-        set_version(version);
+    for other in [version - 1, version + 1] {
+        change_version(other);
         assert!(matches!(
             Storage::open(&file.0),
             Err(StorageError::FromAnotherVersion)
         ));
     }
-    set_version(current);
+    change_version(version);
     let saved = file.open().load(id).expect("the session loads");
     assert_eq!(saved.latest, [request(1)]);
 }

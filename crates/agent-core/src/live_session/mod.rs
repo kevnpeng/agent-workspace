@@ -1,9 +1,9 @@
-mod history;
+mod older_entries;
 
 use crate::storage::{SessionId, SessionSummary, Storage};
-use history::OlderEntries;
+use older_entries::OlderEntries;
 use providers::{Agent, Events, Launch, Provider};
-use session_model::{AgentProcess, Answer, Event, SavedSession, Session};
+use session_model::{Answer, Event, SavedSession, Session};
 use std::{
     future::Future,
     path::Path,
@@ -32,6 +32,7 @@ pub enum Sent {
 
 pub struct Changed {
     pub first_entry: usize,
+    pub new_entries: usize,
     pub undelivered: Option<Arc<str>>,
 }
 
@@ -102,6 +103,10 @@ impl LiveSession {
         })
     }
 
+    pub fn title(&self) -> Option<&Arc<str>> {
+        self.started.as_ref().map(|started| &started.title)
+    }
+
     pub fn has_started(&self) -> bool {
         self.started.is_some()
     }
@@ -144,13 +149,7 @@ impl LiveSession {
             title,
             last_message: SystemTime::now(),
         });
-        self.hand_over_changes();
         Some(sent)
-    }
-
-    pub fn agent_started(&mut self, process: AgentProcess) {
-        self.state.agent_started(process);
-        self.hand_over_changes();
     }
 
     pub fn receive(&mut self, news: Vec<Event>) -> Changed {
@@ -162,11 +161,10 @@ impl LiveSession {
             .into_iter()
             .map(|event| self.state.apply(event))
             .fold(entries_before, usize::min);
-        let undelivered = self.state.take_undelivered();
-        self.hand_over_changes();
         Changed {
             first_entry,
-            undelivered,
+            new_entries: self.state.entries().len() - entries_before,
+            undelivered: self.state.take_undelivered(),
         }
     }
 
@@ -178,7 +176,6 @@ impl LiveSession {
             return false;
         };
         line.answer(approval, answer);
-        self.hand_over_changes();
         true
     }
 
@@ -192,21 +189,36 @@ impl LiveSession {
 
     pub fn mark_reviewed(&mut self) {
         self.state.mark_reviewed();
-        self.hand_over_changes();
     }
 
     pub fn rest(&mut self) {
-        self.agent = None;
+        if self.state.is_idle() {
+            self.agent = None;
+        }
     }
 
     pub fn close(&mut self) -> impl Future<Output = ()> + use<> {
         self.state.close();
         let stopping = self.agent.take().map(Agent::stop);
-        self.hand_over_changes();
+        self.save();
         async move {
             if let Some(stopping) = stopping {
                 stopping.await;
             }
+        }
+    }
+
+    pub fn save(&mut self) {
+        let Some(started) = &self.started else {
+            return;
+        };
+        if let Some(unsaved) = self.state.take_unsaved() {
+            self.storage.change_session(
+                self.id,
+                self.folder.clone(),
+                started.last_message,
+                unsaved,
+            );
         }
     }
 
@@ -219,19 +231,5 @@ impl LiveSession {
         let (agent, events) = self.provider.start(launch, request);
         self.agent = Some(agent);
         events
-    }
-
-    fn hand_over_changes(&mut self) {
-        let Some(started) = &self.started else {
-            return;
-        };
-        if let Some(unsaved) = self.state.take_unsaved() {
-            self.storage.change_session(
-                self.id,
-                self.folder.clone(),
-                started.last_message,
-                unsaved,
-            );
-        }
     }
 }

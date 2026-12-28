@@ -6,12 +6,14 @@ use session_model::Entry;
 use std::{future::Future, sync::Arc};
 
 impl Conversation {
-    pub(super) fn save(&self, cx: &mut Context<Self>) {
+    pub(super) fn save(&mut self, cx: &mut Context<Self>) {
+        self.session.save();
         self.writer.update(cx, StorageWriter::write_changes);
     }
 
     pub(super) fn close(&mut self, cx: &mut Context<Self>) -> impl Future<Output = ()> + use<> {
         let stopping = self.session.close();
+        self.following = None;
         let storage = self.writer.read(cx).storage().clone();
         let written = cx.background_spawn(async move { storage.write() });
         async move {

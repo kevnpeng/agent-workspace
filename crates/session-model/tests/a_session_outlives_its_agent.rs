@@ -142,7 +142,7 @@ fn the_last_agents_process_stays_saved_after_it_stops() {
     };
     let mut session = answered();
     session.take_unsaved();
-    session.agent_started(process);
+    session.apply(Event::AgentStarted(process));
     let unsaved = session.take_unsaved().expect("the agent started");
     assert_eq!(unsaved.progress.agent, Some(process));
 

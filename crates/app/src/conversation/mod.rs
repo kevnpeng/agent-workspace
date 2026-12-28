@@ -36,7 +36,7 @@ pub struct Conversation {
     rows: ListState,
     is_on_screen: bool,
     replies: FormattedReplies,
-    following: FollowingTheAgent,
+    following: Option<FollowingTheAgent>,
     _subscriptions: [Subscription; 3],
 }
 
@@ -78,7 +78,7 @@ impl Conversation {
             rows,
             is_on_screen: false,
             replies: FormattedReplies::default(),
-            following: FollowingTheAgent::default(),
+            following: None,
             _subscriptions: subscriptions,
         }
     }
@@ -88,8 +88,8 @@ impl Conversation {
     }
 
     pub fn title(&self) -> SharedString {
-        match self.session.summary() {
-            Some(summary) => summary.title.into(),
+        match self.session.title() {
+            Some(title) => title.clone().into(),
             None => "New session".into(),
         }
     }
@@ -104,7 +104,7 @@ impl Conversation {
         match self.session.send(&request) {
             None => return,
             Some(Sent::ToTheRunningAgent) => {}
-            Some(Sent::ToANewAgent(events)) => self.listen(events, window, cx),
+            Some(Sent::ToANewAgent(events)) => self.follow_the_agent(events, window, cx),
         }
         self.rows.splice(next..next + 1, 2);
         self.rows.set_follow_mode(FollowMode::Tail);
@@ -139,12 +139,10 @@ impl Conversation {
     fn show(&mut self, news: Vec<Event>, window: &mut Window, cx: &mut Context<Self>) {
         let entries_before = self.session.state().entries().len();
         let changed = self.session.receive(news);
-        let state = self.session.state();
-        let new_entries = state.entries().len() - entries_before;
         self.rows
-            .splice(entries_before..entries_before, new_entries);
+            .splice(entries_before..entries_before, changed.new_entries);
         self.rows
-            .remeasure_items(changed.first_entry..rows::count(state));
+            .remeasure_items(changed.first_entry..rows::count(self.session.state()));
         if let Some(request) = changed.undelivered {
             self.write_draft(&request, window, cx);
         }

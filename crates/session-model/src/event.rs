@@ -1,11 +1,13 @@
 use crate::{
     approval::Approval,
+    saved::AgentProcess,
     step::{Action, StepResult},
 };
 use alloc::{string::String, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
+    AgentStarted(AgentProcess),
     CanResume {
         from: Arc<str>,
     },
@@ -67,7 +69,8 @@ impl Event {
     pub fn ends_the_agent(&self) -> bool {
         match self {
             Self::AgentStopped { .. } | Self::ConversationLost { .. } => true,
-            Self::CanResume { .. }
+            Self::AgentStarted(_)
+            | Self::CanResume { .. }
             | Self::BackgroundTasks { .. }
             | Self::TurnStarted
             | Self::Writing(_)

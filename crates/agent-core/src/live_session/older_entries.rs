@@ -6,16 +6,16 @@ use std::sync::Arc;
 const KEPT_IN_MEMORY: usize = 200;
 const MOST_IN_MEMORY: usize = 400;
 
-pub enum OlderEntries {
+pub(super) enum OlderEntries {
     NotLoading,
     Loading,
     Unreadable(Arc<str>),
 }
 
-type Loaded = Result<Vec<Entry>, StorageError>;
-
 impl LiveSession {
-    pub fn load_older(&mut self) -> Option<impl FnOnce() -> Loaded + Send + use<>> {
+    pub fn load_older(
+        &mut self,
+    ) -> Option<impl FnOnce() -> Result<Vec<Entry>, StorageError> + Send + use<>> {
         let (id, first_loaded) = (self.id, self.state.first_loaded());
         if first_loaded == 0 || !matches!(self.older, OlderEntries::NotLoading) {
             return None;
@@ -25,7 +25,7 @@ impl LiveSession {
         Some(move || storage.load_older(id, first_loaded))
     }
 
-    pub fn add_older(&mut self, loaded: Loaded) -> usize {
+    pub fn add_older(&mut self, loaded: Result<Vec<Entry>, StorageError>) -> usize {
         match loaded {
             Ok(entries) => {
                 self.older = OlderEntries::NotLoading;

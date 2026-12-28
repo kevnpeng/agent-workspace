@@ -1,6 +1,6 @@
 use session_model::{
-    Action, Answer, Approval, AskedBy, Entry, Event, LookState, MemoryChange, Outcome, Problem,
-    Session, StartedBy, StepResult, StepState, Target, Work,
+    Action, AgentProcess, Answer, Approval, AskedBy, Entry, Event, LookState, MemoryChange,
+    Outcome, Problem, Session, StartedBy, StepResult, StepState, Target, Work,
 };
 use std::collections::BTreeMap;
 
@@ -30,6 +30,7 @@ macro_rules! events_of_every_kind {
 }
 
 events_of_every_kind! {
+    Event::AgentStarted(_) => [Event::AgentStarted(AgentProcess { id: 7, started_at: 70 })],
     Event::CanResume { .. } => [Event::CanResume { from: "agent-1".into() }],
     Event::BackgroundTasks { .. } => [Event::BackgroundTasks { running: 1 }],
     Event::TurnStarted => [Event::TurnStarted],

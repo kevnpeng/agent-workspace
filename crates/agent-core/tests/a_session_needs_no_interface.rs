@@ -42,6 +42,7 @@ fn it_is_saved_rests_and_goes_on_where_it_stopped() {
     assert_eq!(session.state().entries(), greeted);
 
     session.mark_reviewed();
+    session.save();
     storage.write().expect("it is saved");
     assert!(session.rests_after().is_some());
     assert!(!session.can_be_reloaded());
@@ -83,12 +84,44 @@ fn it_refuses_a_message_it_cannot_send() {
     let mut events = send("Say hello", &mut session);
     assert!(session.send("Are you there?").is_none());
     assert_eq!(session.state().entries(), [request(1, "Say hello")]);
-    assert_eq!(session.rests_after(), None);
+    session.rest();
+    assert!(session.has_an_agent());
 
     fs::remove_file(hold).expect("the agent is held");
     finish_the_turn(&mut session, &mut events);
     let sent = session.send("Are you there?");
     assert!(matches!(sent, Some(Sent::ToTheRunningAgent)));
+}
+
+#[test]
+fn closing_it_stops_the_agent_and_saves_what_was_said() {
+    let folder = Folder::new("closing");
+    fs::write(folder.0.join("hold"), "").expect("the folder is writable");
+    let storage = folder.storage();
+    let mut session = LiveSession::new(
+        folder.provider(),
+        storage.clone(),
+        folder.0.as_path().into(),
+    );
+    let mut events = send("Say hello", &mut session);
+    let expected = [request(1, "Say hello"), Entry::Reply("Hello.".into())];
+    while session.state().entries() != expected {
+        let news = wait_for(events.next()).expect("the agent is running");
+        session.receive(news);
+    }
+
+    wait_for(session.close());
+    storage.write().expect("it is saved");
+    let id = session.id();
+    let saved = storage.load(id).expect("it loads");
+    assert_eq!(saved.latest, [&expected[..], &[Entry::Stopped]].concat());
+    assert_eq!(saved.progress.activity, SavedActivity::NeedsReview);
+    let agent = saved.progress.agent.expect("the agent was saved");
+    let deadline = Instant::now() + PATIENCE;
+    while platform::is_running(agent.id, agent.started_at) {
+        assert!(Instant::now() < deadline, "the agent kept running");
+        thread::sleep(Duration::from_millis(5));
+    }
 }
 
 struct Folder(PathBuf);
