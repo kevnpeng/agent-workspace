@@ -1,6 +1,6 @@
 use super::{LiveConversation, Loading, Showing, Workspace};
 use crate::conversation::Conversation;
-use agent_core::{Layout, SessionId, SessionSummary, StorageError};
+use agent_core::{Layout, LiveSession, SessionId, SessionSummary, StorageError};
 use gpui_kit::{AppContext, Context, Entity, Window};
 use session_model::{Activity, SavedSession};
 use std::{path::Path, sync::Arc};
@@ -12,20 +12,20 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let unstarted = self.find_live(cx, |conversation| !conversation.has_started());
+        let unstarted = self.find_live(cx, |conversation| !conversation.session().has_started());
         let conversation = if let Some(conversation) = unstarted {
             conversation.update(cx, |conversation, _| conversation.move_to(folder));
             conversation
         } else {
-            let (provider, writer) = (self.provider.clone(), self.writer.clone());
-            let new = cx.new(|cx| Conversation::start(provider, writer, folder, window, cx));
-            self.keep_live(new, cx)
+            let storage = self.writer.read(cx).storage().clone();
+            let new = LiveSession::new(self.provider.clone(), storage, folder);
+            self.keep_live(new, window, cx)
         };
         self.show(Showing::Conversation(conversation), window, cx);
     }
 
     pub(super) fn go_to(&mut self, id: SessionId, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(live) = self.find_live(cx, |conversation| conversation.id() == id) {
+        if let Some(live) = self.find_live(cx, |conversation| conversation.session().id() == id) {
             self.show(Showing::Conversation(live), window, cx);
             return;
         }
@@ -57,10 +57,9 @@ impl Workspace {
     ) {
         let showing = match saved {
             Ok(saved) => {
-                let (provider, writer) = (self.provider.clone(), self.writer.clone());
-                let restored = cx
-                    .new(|cx| Conversation::restore(provider, writer, session, saved, window, cx));
-                Showing::Conversation(self.keep_live(restored, cx))
+                let storage = self.writer.read(cx).storage().clone();
+                let restored = LiveSession::restore(self.provider.clone(), storage, session, saved);
+                Showing::Conversation(self.keep_live(restored, window, cx))
             }
             Err(error) => {
                 let session = SessionSummary {
@@ -105,9 +104,12 @@ impl Workspace {
 
     fn keep_live(
         &mut self,
-        conversation: Entity<Conversation>,
+        session: LiveSession,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<Conversation> {
+        let writer = self.writer.clone();
+        let conversation = cx.new(|cx| Conversation::new(session, writer, window, cx));
         self.live.push(LiveConversation {
             conversation: conversation.clone(),
             _changes: cx.observe(&conversation, Self::conversation_changed),
@@ -116,7 +118,7 @@ impl Workspace {
     }
 
     fn conversation_changed(&mut self, conversation: Entity<Conversation>, cx: &mut Context<Self>) {
-        if let Some(summary) = conversation.read(cx).summary() {
+        if let Some(summary) = conversation.read(cx).session().summary() {
             let id = summary.id;
             let row_before = self.sessions.row_of(id);
             if self.sessions.update(summary) {

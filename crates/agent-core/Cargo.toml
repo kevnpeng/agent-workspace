@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "cache", "fallible_uint"] }
 platform = { path = "../platform" }
+providers = { path = "../providers" }
 session-model = { path = "../session-model" }
 
 [lints]

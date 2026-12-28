@@ -15,9 +15,7 @@ impl Conversation {
 
     pub fn can_be_dropped(&self, cx: &App) -> bool {
         !self.is_on_screen
-            && self.agent.is_none()
-            && self.session.allowed().is_empty()
-            && self.storage.has_written(self.id)
+            && self.session.can_be_reloaded()
             && self.message.read(cx).value().trim().is_empty()
     }
 }

@@ -194,6 +194,7 @@ name = "agent-core"
 version = "0.0.0"
 dependencies = [
  "platform",
+ "providers",
  "rusqlite",
  "session-model",
 ]

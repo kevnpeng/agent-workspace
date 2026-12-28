@@ -12,13 +12,17 @@ use std::{
 };
 
 const PATIENCE: Duration = Duration::from_millis(500);
-const VERSIONS: [&str; 3] = [FIRST_TABLES, AGENT_PROCESSES, SEVERAL_SESSIONS];
-pub const FIRST_TABLES: &str = "
+const NOT_CREATED: i64 = 0;
+const VERSION: i64 = 4;
+const TABLES: &str = "
 CREATE TABLE session (
     id INTEGER PRIMARY KEY,
     folder BLOB NOT NULL,
+    last_message INTEGER NOT NULL,
+    activity TEXT NOT NULL,
     resume_from TEXT,
-    in_a_turn INTEGER NOT NULL
+    process_id INTEGER,
+    process_started_at INTEGER
 ) STRICT;
 
 CREATE TABLE entry (
@@ -44,25 +48,13 @@ CREATE TABLE looked_at (
     PRIMARY KEY (session, position, place),
     FOREIGN KEY (session, position) REFERENCES entry ON DELETE CASCADE
 ) STRICT;
-";
-const AGENT_PROCESSES: &str = "
-ALTER TABLE session RENAME COLUMN in_a_turn TO is_working;
-ALTER TABLE session ADD COLUMN process_id INTEGER;
-ALTER TABLE session ADD COLUMN process_started_at INTEGER;
-";
-const SEVERAL_SESSIONS: &str = "
-ALTER TABLE session ADD COLUMN last_message INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE session ADD COLUMN activity TEXT NOT NULL DEFAULT 'quiet';
-UPDATE session SET last_message = 1000 * unixepoch() + id,
-                   activity = iif(is_working, 'working', 'quiet');
-ALTER TABLE session DROP COLUMN is_working;
 
 CREATE TABLE layout (
     only_row INTEGER PRIMARY KEY CHECK (only_row = 1),
     open_session INTEGER REFERENCES session,
     sessions_are_hidden INTEGER NOT NULL
 ) STRICT;
-INSERT INTO layout SELECT 1, max(id), 0 FROM session;
+INSERT INTO layout VALUES (1, NULL, 0);
 ";
 
 pub fn open(file: &Path) -> Result<Connection, StorageError> {
@@ -76,14 +68,14 @@ pub fn open(file: &Path) -> Result<Connection, StorageError> {
     connection.pragma_update(None, "synchronous", "normal")?;
     connection.pragma_update(None, "foreign_keys", true)?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Exclusive)?;
-    let version: usize = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    let missing = VERSIONS
-        .get(version..)
-        .ok_or(StorageError::FromANewerVersion)?;
-    for changes in missing {
-        transaction.execute_batch(changes)?;
+    match transaction.pragma_query_value(None, "user_version", |row| row.get(0))? {
+        NOT_CREATED => {
+            transaction.execute_batch(TABLES)?;
+            transaction.pragma_update(None, "user_version", VERSION)?;
+        }
+        VERSION => {}
+        _ => return Err(StorageError::FromAnotherVersion),
     }
-    transaction.pragma_update(None, "user_version", VERSIONS.len())?;
     transaction.commit()?;
     Ok(connection)
 }
