@@ -58,17 +58,22 @@ pub fn started_at(process_id: u32) -> Option<u64> {
     Some(details.start_seconds * 1_000_000 + details.start_microseconds)
 }
 
-pub fn end(process_id: u32, started: u64, patience: Duration) -> io::Result<()> {
-    let is_running = || started_at(process_id) == Some(started);
-    if is_running() {
+pub fn ask_to_end(process_id: u32, started: u64) {
+    if is_running(process_id, started) {
         terminate(process_id).ok();
     }
-    let deadline = Instant::now() + patience;
-    while is_running() {
+}
+
+pub fn wait_for_end(process_id: u32, started: u64, deadline: Instant) -> io::Result<()> {
+    while is_running(process_id, started) {
         if Instant::now() > deadline {
             return Err(io::ErrorKind::TimedOut.into());
         }
         thread::sleep(BETWEEN_LOOKS);
     }
     Ok(())
+}
+
+pub fn is_running(process_id: u32, started: u64) -> bool {
+    started_at(process_id) == Some(started)
 }

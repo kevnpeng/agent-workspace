@@ -1,6 +1,6 @@
 use crate::driver::{
-    Folder, can_send, on_screen, open_folder, press, scroll, send, shown, start, type_message,
-    wait_until,
+    Folder, can_send, on_screen, open_folder, press, quit, scroll, send, shown, start,
+    type_message, wait_until,
 };
 use gpui_kit::{AnyWindowHandle, Pixels, TestAppContext, px};
 use std::fs;
@@ -36,7 +36,7 @@ fn a_reopened_session_can_be_scrolled_back_through(
     ask("Reply 250 times", "Reply 250.", window, before);
     ask("Write 300 paragraphs", "Paragraph 300.", window, before);
     ask("Reply 30 times", "Reply 30.", window, before);
-    before.quit();
+    quit(before);
 
     let window = start(&folder, after);
     scroll_back_to_the_long_reply(window, after);

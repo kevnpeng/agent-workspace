@@ -1,11 +1,17 @@
 use crate::driver::{
-    Folder, open_folder, scroll, send, shown, start, wait_until, wait_until_shown,
+    Folder, RESTS_AFTER, click_session, open_folder, press, quit, scroll, send, shown, start,
+    wait_until, wait_until_shown,
 };
 use gpui_kit::{AnyWindowHandle, TestAppContext, px};
+use std::fs;
 
 const GREETED: [&str; 2] = ["Say hello", "Hello."];
-const NOT_SAVED: &str =
-    "Marimba couldn't save this session: the disk is full. It will try again with the next change.";
+const DISK_IS_FULL: &str =
+    "CREATE TRIGGER full BEFORE INSERT ON entry BEGIN SELECT RAISE(ABORT, 'the disk is full'); END";
+const DISK_IS_FULL_UNTIL_ASKED_AGAIN: &str = "CREATE TRIGGER full BEFORE INSERT ON entry
+    WHEN NEW.kind = 'reply' AND NOT EXISTS (SELECT 1 FROM entry WHERE text = 'Say hello again')
+    BEGIN SELECT RAISE(ABORT, 'the disk is full'); END";
+const NOT_SAVED: &str = "Marimba couldn't save your sessions: the disk is full. It will try again with the next change.";
 
 #[gpui_kit::test]
 async fn a_session_that_cannot_be_saved_says_so(
@@ -14,10 +20,8 @@ async fn a_session_that_cannot_be_saved_says_so(
 ) {
     let folder = Folder::new("unsaved");
     ask("Say hello", "Hello.", &folder, before);
-    before.quit();
-    folder.change_what_is_saved(
-        "CREATE TRIGGER full BEFORE INSERT ON entry BEGIN SELECT RAISE(ABORT, 'the disk is full'); END",
-    );
+    quit(before);
+    folder.change_what_is_saved(DISK_IS_FULL);
 
     let window = start(&folder, after);
     assert_eq!(shown(window, after), GREETED);
@@ -27,17 +31,68 @@ async fn a_session_that_cannot_be_saved_says_so(
 }
 
 #[gpui_kit::test]
+async fn a_session_that_cannot_be_saved_is_kept_while_another_is_open(
+    before: &mut TestAppContext,
+    after: &mut TestAppContext,
+) {
+    let folder = Folder::new("unsaved-elsewhere");
+    ask("Say hello", "Hello.", &folder, before);
+    quit(before);
+    folder.change_what_is_saved(DISK_IS_FULL);
+
+    let window = start(&folder, after);
+    send("Say hello", window, after);
+    let expected = [&GREETED[..], &GREETED, &[NOT_SAVED]].concat();
+    wait_until_shown(&expected, window, after).await;
+    press("cmd-n", window, after);
+    assert_eq!(shown(window, after), [NOT_SAVED]);
+    after.executor().advance_clock(RESTS_AFTER);
+    press("cmd-n", window, after);
+    click_session("Say hello", window, after);
+    assert_eq!(shown(window, after), expected);
+}
+
+#[gpui_kit::test]
+async fn a_hidden_session_that_cannot_be_saved_says_so_until_it_is(
+    before: &mut TestAppContext,
+    after: &mut TestAppContext,
+) {
+    let folder = Folder::new("unsaved-while-hidden");
+    ask("Say hello", "Hello.", &folder, before);
+    quit(before);
+    folder.change_what_is_saved(DISK_IS_FULL_UNTIL_ASKED_AGAIN);
+
+    let window = start(&folder, after);
+    press("cmd-n", window, after);
+    send("Say hello when told", window, after);
+    press("ctrl-tab", window, after);
+    assert_eq!(shown(window, after), GREETED);
+    fs::write(folder.path().join("told"), "").expect("the folder is writable");
+    let expected = [&GREETED[..], &[NOT_SAVED]].concat();
+    wait_until("the problem never showed", || {
+        after.run_until_parked();
+        shown(window, after) == expected
+    });
+
+    send("Say hello again", window, after);
+    let expected = [&GREETED[..], &["Say hello again", "Hello."]].concat();
+    wait_until_shown(&expected, window, after).await;
+    click_session("Say hello when told", window, after);
+    assert_eq!(shown(window, after), ["Say hello when told", "Hello."]);
+}
+
+#[gpui_kit::test]
 fn a_last_session_that_cannot_be_read_says_so(
     before: &mut TestAppContext,
     after: &mut TestAppContext,
 ) {
     let folder = Folder::new("unreadable");
     ask("Say hello", "Hello.", &folder, before);
-    before.quit();
+    quit(before);
     folder.change_what_is_saved("UPDATE entry SET kind = 'song'");
 
     let window = start(&folder, after);
-    let problem = "Marimba couldn't open your last session: the saved data is damaged (an entry has no known kind).";
+    let problem = "Marimba couldn't open this session: the saved data is damaged (an entry has no known kind).";
     assert_eq!(shown(window, after), [problem]);
 }
 
@@ -48,7 +103,7 @@ fn earlier_messages_that_cannot_be_read_say_so(
 ) {
     let folder = Folder::new("unreadable-earlier");
     ask("Reply 150 times", "Reply 150.", &folder, before);
-    before.quit();
+    quit(before);
     folder.change_what_is_saved("DELETE FROM entry WHERE position = 5");
 
     let window = start(&folder, after);

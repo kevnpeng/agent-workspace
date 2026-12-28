@@ -2,6 +2,7 @@
 
 extern crate alloc;
 
+mod activity;
 mod approval;
 mod entry;
 mod event;
@@ -11,6 +12,7 @@ mod saved;
 mod session;
 mod step;
 
+pub use activity::{Activity, SavedActivity};
 pub use approval::{Answer, Approval, AskedBy, Change, Grant, Setting};
 pub use entry::{Entry, Look, LookState, Problem};
 pub use event::{Event, MemoryChange, Outcome, StartedBy};

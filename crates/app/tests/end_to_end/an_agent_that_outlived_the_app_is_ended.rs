@@ -1,10 +1,9 @@
 use crate::driver::{
-    Folder, everything_shown_while_opening, is_running, open_folder, send, shown, start, wait_until,
+    Folder, RESTS_AFTER, click_session, everything_shown_while_opening, is_running, open_folder,
+    press, quit, send, shown, start, wait_for_sessions, wait_until,
 };
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-use std::{fs, process::Command, time::Duration};
-
-const RESTS_AFTER: Duration = Duration::from_secs(2 * 60);
+use std::{fs, process::Command};
 
 struct KilledAfterwards(String);
 
@@ -80,6 +79,57 @@ async fn it_is_ended_even_if_it_was_told_to_rest(
 }
 
 #[gpui_kit::test]
+async fn it_is_ended_even_if_its_session_was_left_and_opened_again(
+    before: &mut TestAppContext,
+    after: &mut TestAppContext,
+) {
+    let folder = Folder::new("left-lingering");
+    let window = start(&folder, before);
+    open_folder(window, &folder, before);
+    let request = "Finish but linger when told";
+    send(request, window, before);
+    press("cmd-n", window, before);
+    fs::write(folder.path().join("told"), "").expect("the folder is writable");
+    let listed = |status| ["Sessions", "project", request, status];
+    wait_for_sessions(&listed("review"), window, before);
+    let agent = folder.last_agent();
+    wait_until("the agent never got to work", || {
+        folder.path().join("working").exists()
+    });
+    before.executor().advance_clock(RESTS_AFTER);
+    wait_until("the agent was never told to rest", || {
+        folder.path().join("told-once").exists()
+    });
+    before.run_until_parked();
+    click_session(request, window, before);
+    wait_for_sessions(&listed("now"), window, before);
+    assert!(is_running(&agent));
+
+    start(&folder.copy_of_what_is_saved("after-leaving"), after);
+    assert!(!is_running(&agent), "the agent outlived reopening the app");
+}
+
+#[gpui_kit::test]
+async fn the_agents_of_every_session_are_ended(
+    before: &mut TestAppContext,
+    after: &mut TestAppContext,
+) {
+    let folder = Folder::new("several-outlived");
+    let first = leave_working("Keep working", &folder, before);
+    let window = before.windows()[0];
+    press("cmd-n", window, before);
+    send("Keep working", window, before);
+    wait_until("the second agent never got to work", || {
+        is_shown("Working on it.", window, before)
+    });
+    let agents = [first, folder.last_agent()];
+    assert_ne!(agents[0], agents[1]);
+
+    start(&folder.copy_of_what_is_saved("after-several"), after);
+    assert!(!agents.iter().any(|agent| is_running(agent)));
+}
+
+#[gpui_kit::test]
 async fn the_window_says_so_while_it_is_being_stopped(
     before: &mut TestAppContext,
     after: &mut TestAppContext,
@@ -93,7 +143,7 @@ async fn the_window_says_so_while_it_is_being_stopped(
     let screens = everything_shown_while_opening(&as_the_crash_left_it, after);
     assert!(screens.contains(&stopping), "{screens:?}");
     assert_eq!(screens.last().map(|last| &*last[0]), Some("Keep working"));
-    after.quit();
+    quit(after);
 
     let screens = everything_shown_while_opening(&as_the_crash_left_it, with_nothing_to_stop);
     assert!(!screens.contains(&stopping), "{screens:?}");
@@ -107,7 +157,7 @@ fn leave_working(request: &str, folder: &Folder, cx: &mut TestAppContext) -> Str
         is_shown("Working on it.", window, cx) && folder.path().join("working").exists()
     });
     cx.run_until_parked();
-    let agent = fs::read_to_string(folder.path().join("process-id")).expect("the agent started");
+    let agent = folder.last_agent();
     assert!(is_running(&agent));
     agent
 }

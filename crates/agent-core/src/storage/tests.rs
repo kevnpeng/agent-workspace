@@ -1,9 +1,16 @@
+mod opening_a_saved_file;
+
 use super::*;
 use session_model::{
-    Action, AgentProcess, ChangeKind, Event, FileChange, Look, MemoryChange, Progress, Session,
-    Step, StepResult, StepState, Target, Work,
+    Action, AgentProcess, ChangeKind, Event, FileChange, Look, MemoryChange, Progress,
+    SavedActivity, Session, Step, StepResult, StepState, Target, Work,
 };
-use std::{env, fs, process};
+use std::{
+    env, fs,
+    path::PathBuf,
+    process,
+    time::{Duration, UNIX_EPOCH},
+};
 
 struct File(PathBuf);
 
@@ -146,12 +153,15 @@ fn a_changed_entry_replaces_the_earlier_one() {
     let newer = look(&["a", "b", "c"]);
     let progress = Progress {
         resume_from: Some("agent-1".into()),
-        is_working: true,
-        agent: None,
+        activity: SavedActivity::Working,
+        agent: Some(AgentProcess {
+            id: 7,
+            started_at: 70,
+        }),
     };
-    storage.change_session(
+    change(
+        &storage,
         id,
-        Path::new("/elsewhere"),
         Unsaved {
             progress: progress.clone(),
             entries: BTreeMap::from([(1, newer.clone()), (2, Entry::Stopped)]),
@@ -181,20 +191,79 @@ fn a_long_session_loads_a_part_at_a_time() {
 }
 
 #[test]
-fn the_last_session_is_the_newest_one_saved() {
-    let file = File::new("last");
+fn every_session_is_listed_with_its_first_line() {
+    let file = File::new("listed");
     let storage = file.open();
-    let last = || storage.last_session().expect("it reads");
-    assert_eq!(last(), None);
+    let folder: Arc<Path> = Path::new("/code/tram").into();
+    let last_message = UNIX_EPOCH + Duration::from_millis(1_798_000_000_123);
+    let long = "\u{e9}".repeat(LONGEST_TITLE + 1);
+    let expected = [
+        (
+            "Fix it\nplease",
+            "Fix it",
+            SavedActivity::Quiet,
+            Activity::Quiet,
+        ),
+        (
+            &long,
+            &*"\u{e9}".repeat(LONGEST_TITLE),
+            SavedActivity::Quiet,
+            Activity::Quiet,
+        ),
+        (
+            "Try it",
+            "Try it",
+            SavedActivity::NeedsReview,
+            Activity::NeedsReview,
+        ),
+        (
+            "Run it",
+            "Run it",
+            SavedActivity::Working,
+            Activity::NeedsReview,
+        ),
+    ]
+    .map(|(message, title, activity, listed_as)| {
+        let id = storage.new_session();
+        let mut session = unsaved(vec![Entry::Request {
+            number: 1,
+            text: message.into(),
+        }]);
+        session.progress.activity = activity;
+        storage.change_session(id, folder.clone(), last_message, session);
+        SessionSummary {
+            id,
+            folder: folder.clone(),
+            title: title.into(),
+            last_message,
+            activity: listed_as,
+        }
+    });
+    storage.write().expect("the sessions are saved");
+    assert_eq!(storage.sessions().expect("they are listed"), expected);
+}
 
-    let older = save(&storage, vec![request(1)]);
-    let newer = storage.new_session();
-    assert_eq!(last().map(|last| last.id), Some(older));
-
-    let folder = PathBuf::from("/code/tram");
-    storage.change_session(newer, &folder, unsaved(vec![request(1)]));
-    storage.write().expect("the session is saved");
-    assert_eq!(last(), Some(LastSession { id: newer, folder }));
+#[test]
+fn the_layout_is_remembered() {
+    let file = File::new("layout");
+    let storage = file.open();
+    let at_first = Layout {
+        open_session: None,
+        sessions_are_hidden: false,
+    };
+    assert_eq!(storage.layout().expect("it reads"), at_first);
+    let layout = Layout {
+        open_session: Some(save(&storage, vec![request(1)])),
+        sessions_are_hidden: true,
+    };
+    storage.change_layout(layout);
+    storage.refuse_changes(true);
+    assert!(storage.write().is_err());
+    assert!(!storage.has_written_everything());
+    storage.refuse_changes(false);
+    storage.write().expect("the layout is saved");
+    assert!(storage.has_written_everything());
+    assert_eq!(storage.layout().expect("it reads"), layout);
 }
 
 #[test]
@@ -203,27 +272,23 @@ fn a_failed_write_is_tried_again_with_the_next_one() {
     let storage = file.open();
     storage.refuse_changes(true);
     let id = storage.new_session();
-    storage.change_session(
-        id,
-        Path::new("/code"),
-        unsaved(vec![request(1), request(2)]),
-    );
+    change(&storage, id, unsaved(vec![request(1), request(2)]));
     assert!(storage.write().is_err());
     assert!(!storage.has_written(id));
 
-    storage.change_session(
-        id,
-        Path::new("/code"),
-        Unsaved {
-            entries: BTreeMap::from([(1, Entry::Stopped)]),
-            ..Unsaved::default()
-        },
-    );
+    let later = UNIX_EPOCH + Duration::from_secs(60);
+    let newer = Unsaved {
+        entries: BTreeMap::from([(1, Entry::Stopped)]),
+        ..Unsaved::default()
+    };
+    storage.change_session(id, Path::new("/code/ferry").into(), later, newer);
     storage.refuse_changes(false);
     storage.write().expect("the changes are saved");
     assert!(storage.has_written(id));
     let saved = storage.load(id).expect("the session loads");
     assert_eq!(saved.latest, [request(1), Entry::Stopped]);
+    let listed = storage.sessions().expect("it is listed");
+    assert_eq!(listed[0].last_message, later);
 }
 
 #[test]
@@ -231,94 +296,9 @@ fn a_session_still_being_written_does_not_count_as_saved() {
     let file = File::new("being-written");
     let storage = file.open();
     let id = storage.new_session();
-    storage.change_session(id, Path::new("/code"), unsaved(vec![request(1)]));
+    change(&storage, id, unsaved(vec![request(1)]));
     let _changes = storage.unwritten().start_writing();
     assert!(!storage.has_written(id));
-}
-
-#[test]
-fn only_one_app_uses_the_file_at_a_time() {
-    let file = File::new("shared");
-    let storage = file.open();
-    assert!(matches!(Storage::open(&file.0), Err(StorageError::InUse)));
-    drop(storage);
-    file.open();
-}
-
-#[test]
-fn only_an_agent_that_is_still_running_is_left_over() {
-    let id = process::id();
-    let now = platform::started_at(id).expect("this test is running");
-    for (started_at, is_left_over) in [(now, true), (now - 1, false)] {
-        let file = File::new(&format!("agent-from-{started_at}"));
-        let storage = file.open();
-        let mut saved = unsaved(vec![request(1)]);
-        saved.progress.agent = Some(AgentProcess { id, started_at });
-        storage.change_session(storage.new_session(), Path::new("/code"), saved);
-        storage.write().expect("the session is saved");
-        drop(storage);
-
-        let opening = Storage::open(&file.0).expect("the file opens");
-        assert_eq!(opening.has_leftover_agents(), is_left_over);
-    }
-}
-
-#[test]
-fn sessions_from_the_first_version_go_on() {
-    let file = File::new("first-version");
-    fs::create_dir_all(file.0.parent().expect("it is in a folder")).expect("it is writable");
-    let connection = Connection::open(&file.0).expect("the file opens");
-    connection
-        .execute_batch(database::FIRST_TABLES)
-        .expect("the tables are made");
-    connection
-        .execute_batch(
-            "INSERT INTO session VALUES (1, x'2f63', 'agent-1', 1);
-             INSERT INTO entry (session, position, kind, text, request_number)
-             VALUES (1, 0, 'request', 'Message 1', 1);
-             PRAGMA user_version = 1;",
-        )
-        .expect("the session is saved");
-    drop(connection);
-
-    for _ in 0..2 {
-        let storage = file.open();
-        let last = storage
-            .last_session()
-            .expect("it reads")
-            .expect("it is there");
-        assert_eq!(last.folder, Path::new("/c"));
-        let saved = storage.load(last.id).expect("the session loads");
-        assert_eq!(saved.latest, [request(1)]);
-        let progress = Progress {
-            resume_from: Some("agent-1".into()),
-            is_working: true,
-            agent: None,
-        };
-        assert_eq!(saved.progress, progress);
-    }
-}
-
-#[test]
-fn a_file_from_a_newer_version_is_left_alone() {
-    let file = File::new("newer");
-    file.open()
-        .connection()
-        .pragma_update(None, "user_version", 99)
-        .expect("the version changes");
-    for _ in 0..2 {
-        assert!(matches!(
-            Storage::open(&file.0),
-            Err(StorageError::FromANewerVersion)
-        ));
-    }
-}
-
-#[test]
-fn sessions_made_after_reopening_get_their_own_id() {
-    let file = File::new("ids");
-    let first = save(&file.open(), vec![request(1)]);
-    assert!(file.open().new_session() > first);
 }
 
 impl Storage {
@@ -331,9 +311,14 @@ impl Storage {
 
 fn save(storage: &Storage, entries: Vec<Entry>) -> SessionId {
     let id = storage.new_session();
-    storage.change_session(id, Path::new("/code/ferry"), unsaved(entries));
+    change(storage, id, unsaved(entries));
     storage.write().expect("the session is saved");
     id
+}
+
+fn change(storage: &Storage, id: SessionId, unsaved: Unsaved) {
+    let folder = Path::new("/code/ferry");
+    storage.change_session(id, folder.into(), UNIX_EPOCH, unsaved);
 }
 
 fn unsaved(entries: Vec<Entry>) -> Unsaved {

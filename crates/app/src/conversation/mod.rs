@@ -4,31 +4,30 @@ mod activity;
 mod approval;
 mod formatted_replies;
 mod message_box;
+mod on_screen;
 mod rows;
 mod running_agent;
 mod saving;
+mod summary;
 
 use crate::{
     button,
+    storage_writer::{StorageWriter, Written},
     theme::{self, TypographyExt},
 };
-use agent_core::{SessionId, Storage};
+use agent_core::{SessionId, SessionSummary, Storage};
 use formatted_replies::FormattedReplies;
 use gpui_kit::{
     App, Context, Div, Entity, FollowMode, IntoElement, ListAlignment, ListState, ParentElement,
-    Pixels, Render, SharedString, Styled, Subscription, Window,
+    Pixels, Render, Styled, Subscription, Window,
     base::input::{InputEvent, TextareaState},
     div, list, px,
 };
 use providers::Provider;
 use running_agent::RunningAgent;
 use saving::OlderEntries;
-use session_model::{Answer, Event, Session};
-use std::{
-    path::{Path, PathBuf},
-    rc::Rc,
-    sync::Arc,
-};
+use session_model::{Answer, Event, SavedSession, Session};
+use std::{path::Path, rc::Rc, sync::Arc, time::SystemTime};
 
 const COLUMN_WIDTH: Pixels = px(780.);
 const DRAWN_BEYOND_THE_EDGES: Pixels = px(400.);
@@ -36,24 +35,65 @@ const DRAWN_BEYOND_THE_EDGES: Pixels = px(400.);
 pub struct Conversation {
     provider: Rc<Provider>,
     storage: Storage,
-    folder: PathBuf,
+    writer: Entity<StorageWriter>,
+    folder: Arc<Path>,
     message: Entity<TextareaState>,
     rows: ListState,
     id: SessionId,
+    started: Option<Started>,
     session: Session,
+    is_on_screen: bool,
     replies: FormattedReplies,
     agent: Option<RunningAgent>,
     older: OlderEntries,
-    is_writing: bool,
-    storage_problem: Option<Arc<str>>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
+}
+
+struct Started {
+    title: Arc<str>,
+    last_message: SystemTime,
 }
 
 impl Conversation {
-    pub fn new(
+    pub fn start(
         provider: Rc<Provider>,
-        storage: Storage,
-        folder: PathBuf,
+        writer: Entity<StorageWriter>,
+        folder: Arc<Path>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let id = writer.read(cx).storage().new_session();
+        Self::new(
+            provider,
+            writer,
+            folder,
+            (id, Session::default()),
+            window,
+            cx,
+        )
+    }
+
+    pub fn restore(
+        provider: Rc<Provider>,
+        writer: Entity<StorageWriter>,
+        summary: SessionSummary,
+        saved: SavedSession,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let session = (summary.id, Session::restore(saved));
+        let mut conversation = Self::new(provider, writer, summary.folder, session, window, cx);
+        conversation.started = Some(Started {
+            title: summary.title,
+            last_message: summary.last_message,
+        });
+        conversation
+    }
+
+    fn new(
+        provider: Rc<Provider>,
+        writer: Entity<StorageWriter>,
+        folder: Arc<Path>,
         (id, session): (SessionId, Session),
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -64,6 +104,9 @@ impl Conversation {
                 if let InputEvent::PressEnter { shift: false, .. } = event {
                     conversation.send(window, cx);
                 }
+            }),
+            cx.subscribe(&writer, |conversation, _, _: &Written, cx| {
+                conversation.forget_old_entries(cx);
             }),
             cx.on_app_quit(Self::close),
         ];
@@ -79,48 +122,30 @@ impl Conversation {
                 .upgrade()
                 .is_none_or(|conversation| conversation.read(cx).has_its_full_height(index, cx))
         });
-        let mut conversation = Self {
+        Self {
             provider,
-            storage,
+            storage: writer.read(cx).storage().clone(),
+            writer,
             folder,
             message,
             rows,
             id,
+            started: None,
             session,
+            is_on_screen: false,
             replies: FormattedReplies::default(),
             agent: None,
             older: OlderEntries::NotLoading,
-            is_writing: false,
-            storage_problem: None,
             _subscriptions: subscriptions,
-        };
-        conversation.save(cx);
-        conversation
+        }
     }
 
-    pub fn is_idle(&self) -> bool {
-        self.session.is_idle()
+    pub fn move_to(&mut self, folder: Arc<Path>) {
+        self.folder = folder;
     }
 
     pub fn is_in_a_turn(&self) -> bool {
         self.session.is_in_a_turn()
-    }
-
-    pub fn draft(&self, cx: &App) -> SharedString {
-        self.message.read(cx).value()
-    }
-
-    pub fn folder(&self) -> &Path {
-        &self.folder
-    }
-
-    pub fn folder_name(&self) -> SharedString {
-        self.folder
-            .file_name()
-            .unwrap_or(self.folder.as_os_str())
-            .to_string_lossy()
-            .into_owned()
-            .into()
     }
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -128,6 +153,10 @@ impl Conversation {
         if request.is_empty() {
             return;
         }
+        let title = match &self.started {
+            Some(started) => started.title.clone(),
+            None => SessionSummary::title_for(&request),
+        };
         let next = self.session.entries().len();
         if let Some(running) = &self.agent {
             let Some(line) = running.agent.free_line() else {
@@ -143,6 +172,10 @@ impl Conversation {
             }
             self.agent = Some(self.start_agent(request, window, cx));
         }
+        self.started = Some(Started {
+            title,
+            last_message: SystemTime::now(),
+        });
         self.rows.splice(next..next + 1, 2);
         self.rows.set_follow_mode(FollowMode::Tail);
         self.message
@@ -181,7 +214,7 @@ impl Conversation {
         self.session_changed(cx);
     }
 
-    fn focus_message(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn focus_message(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.message
             .update(cx, |message, cx| message.focus(window, cx));
     }
@@ -203,6 +236,9 @@ impl Conversation {
         if let Some(request) = self.session.take_undelivered() {
             self.write_draft(&request, window, cx);
         }
+        if self.is_on_screen {
+            self.session.mark_reviewed();
+        }
         self.session_changed(cx);
     }
 
@@ -212,7 +248,7 @@ impl Conversation {
         cx.notify();
     }
 
-    pub fn write_draft(&self, draft: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn write_draft(&self, draft: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.message.update(cx, |message, cx| {
             if message.value().trim().is_empty() {
                 message.set_value(draft.to_owned(), window, cx);
@@ -240,12 +276,13 @@ impl Conversation {
             let send = cx.listener(|conversation, _, window, cx| conversation.send(window, cx));
             message_box::send_button(has_text).on_click(send)
         };
-        let problems = self.problems().enumerate().map(|(index, problem)| {
+        let problems = self.problems(cx).enumerate().map(|(index, problem)| {
             div()
                 .pb_2()
                 .typography(theme::BODY)
                 .child(rows::text(("storage-problem", index), problem))
         });
+        let problems: Vec<_> = problems.collect();
         div().children(problems).child(message_box::message_box(
             &self.message,
             self.render_approval(window, cx),

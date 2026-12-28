@@ -1,71 +1,30 @@
+mod folder;
+
+pub use folder::Folder;
+
 use gpui_kit::{
-    AnyWindowHandle, AppContext, Modifiers, MouseDownEvent, MouseUpEvent, Pixels, Point,
-    ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
-    base::test_support::texts,
+    AnyWindowHandle, AppContext, ElementId, Modifiers, MouseDownEvent, MouseUpEvent, Pixels, Point,
+    ScrollDelta, ScrollEvent, SharedString, TestAppContext, VisualTestContext, Window,
+    base::test_support::{TextSnapshot, texts},
     point, px,
     test::{TestAppContextExt, TestQueryExt, TestWindowExt},
 };
 use providers::Provider;
 use std::{
-    env, fs,
-    path::{Path, PathBuf},
-    process::{self, Command},
+    ops::Range,
+    path::PathBuf,
+    process::Command,
     thread,
     time::{Duration, Instant},
 };
 
+pub const RESTS_AFTER: Duration = Duration::from_secs(2 * 60);
+
 const PATIENCE: Duration = Duration::from_secs(10);
+const TITLE_BAR: ElementId = ElementId::Name(SharedString::new_static("title-bar"));
+const SESSIONS_COLUMN: ElementId = ElementId::Name(SharedString::new_static("sessions-column"));
 const ENOUGH_TO_QUIT: usize = 1000;
 const EXITING_OR_ZOMBIE: [char; 2] = ['E', 'Z'];
-
-pub struct Folder(PathBuf);
-
-impl Folder {
-    pub fn new(name: &str) -> Self {
-        let temporary = env::temp_dir().join(format!("marimba-{}-{name}", process::id()));
-        let path = temporary.join("project");
-        fs::create_dir_all(&path).expect("the temporary folder is writable");
-        Self(path)
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.0
-    }
-
-    pub fn copy_of_what_is_saved(&self, name: &str) -> Self {
-        let copy = Self::new(name);
-        let saved = copy.sessions().with_file_name("");
-        fs::create_dir_all(&saved).expect("the temporary folder is writable");
-        for file in fs::read_dir(self.sessions().with_file_name("")).expect("something is saved") {
-            let file = file.expect("the folder is readable");
-            fs::copy(file.path(), saved.join(file.file_name())).expect("the file is readable");
-        }
-        copy
-    }
-
-    pub fn change_what_is_saved(&self, change: &str) {
-        let changed = Command::new("sqlite3")
-            .arg(self.sessions())
-            .arg(change)
-            .status()
-            .expect("sqlite3 runs");
-        assert!(changed.success(), "{change}");
-    }
-
-    fn sessions(&self) -> PathBuf {
-        self.temporary().join("data/sessions.sqlite")
-    }
-
-    fn temporary(&self) -> &Path {
-        self.0.parent().expect("the project is in a folder")
-    }
-}
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        fs::remove_dir_all(self.temporary()).ok();
-    }
-}
 
 pub fn start(folder: &Folder, cx: &mut TestAppContext) -> AnyWindowHandle {
     start_with(fake_agent(), None, folder, cx)
@@ -126,8 +85,13 @@ fn launch(
     cx.update(|cx| app::start(cx, provider, sessions, opened_at_launch));
 }
 
+pub fn quit(cx: &mut TestAppContext) {
+    cx.quit();
+    cx.run_until_parked();
+}
+
 pub fn open_folder(window: AnyWindowHandle, folder: &Folder, cx: &mut TestAppContext) {
-    click("open-folder", window, cx);
+    press("cmd-o", window, cx);
     cx.simulate_path_prompt_response(|_| Some(vec![folder.path().to_owned()]));
     cx.run_until_parked();
 }
@@ -144,8 +108,14 @@ pub fn type_message(message: &str, window: AnyWindowHandle, cx: &mut TestAppCont
 }
 
 pub fn press(key: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
-    cx.update_window(window, |_, window, cx| window.press(key, cx))
-        .expect("the window is open");
+    press_at_once(&[key], window, cx);
+}
+
+pub fn press_at_once(keys: &[&str], window: AnyWindowHandle, cx: &mut TestAppContext) {
+    for key in keys {
+        cx.update_window(window, |_, window, cx| window.press(key, cx))
+            .expect("the window is open");
+    }
     cx.run_until_parked();
 }
 
@@ -161,8 +131,8 @@ pub fn click(button: &'static str, window: AnyWindowHandle, cx: &mut TestAppCont
 pub async fn wait_until_shown(expected: &[&str], window: AnyWindowHandle, cx: &mut TestAppContext) {
     let deadline = Instant::now() + PATIENCE;
     cx.wait_for(window, Duration::MAX, |window, _| {
-        let shown = texts(window);
-        let shown: Vec<_> = shown.iter().map(|text| text.text()).collect();
+        let shown = content(window);
+        let shown: Vec<_> = shown.iter().map(TextSnapshot::text).collect();
         let is_shown = shown == expected;
         assert!(
             is_shown || Instant::now() < deadline,
@@ -174,11 +144,62 @@ pub async fn wait_until_shown(expected: &[&str], window: AnyWindowHandle, cx: &m
 }
 
 pub fn shown(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<String> {
+    words(content, window, cx)
+}
+
+pub fn sessions_shown(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<String> {
+    words(sessions_column, window, cx)
+}
+
+pub fn title_shown(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<String> {
+    words(title_bar, window, cx)
+}
+
+fn words(
+    texts_in_part: impl FnOnce(&Window) -> Vec<TextSnapshot>,
+    window: AnyWindowHandle,
+    cx: &mut TestAppContext,
+) -> Vec<String> {
     cx.update_window(window, |_, window, _| {
-        texts(window)
-            .iter()
-            .map(|text| text.text().to_string())
-            .collect()
+        let texts = texts_in_part(window);
+        texts.iter().map(|text| text.text().to_string()).collect()
+    })
+    .expect("the window is open")
+}
+
+pub fn wait_for_sessions(expected: &[&str], window: AnyWindowHandle, cx: &mut TestAppContext) {
+    let mut listed = Vec::new();
+    let deadline = Instant::now() + PATIENCE;
+    while listed != expected {
+        assert!(
+            Instant::now() < deadline,
+            "expected {expected:?}, but the column shows {listed:?}"
+        );
+        thread::sleep(Duration::from_millis(10));
+        cx.run_until_parked();
+        listed = sessions_shown(window, cx);
+    }
+}
+
+pub fn is_in_view(session: &str, window: AnyWindowHandle, cx: &mut TestAppContext) -> bool {
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        let height = window.viewport_size().height;
+        sessions_column(window).iter().any(|shown| {
+            let bounds = shown.bounds();
+            shown.text() == session && bounds.top() >= px(0.) && bounds.bottom() <= height
+        })
+    })
+    .expect("the window is open")
+}
+
+pub fn sides(text: &str, window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<Range<Pixels>> {
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        let mut texts = texts(window);
+        texts.retain(|shown| shown.text() == text);
+        let bounds = texts.iter().map(TextSnapshot::bounds);
+        bounds.map(|it| it.left()..it.right()).collect()
     })
     .expect("the window is open")
 }
@@ -186,7 +207,7 @@ pub fn shown(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<String> {
 pub fn on_screen(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<(String, Pixels)> {
     cx.update_window(window, |_, window, _| {
         let height = window.bounds().size.height;
-        texts(window)
+        content(window)
             .iter()
             .map(|text| (text.text().to_string(), text.bounds().top()))
             .filter(|(_, top)| (px(0.)..height).contains(top))
@@ -206,10 +227,27 @@ pub fn can_send(window: AnyWindowHandle, cx: &mut TestAppContext) -> bool {
 }
 
 pub fn scroll(by: Pixels, window: AnyWindowHandle, cx: &mut TestAppContext) {
+    let middle = cx
+        .update_window(window, |_, window, _| window.bounds().size / 2.)
+        .expect("the window is open");
+    scroll_at(point(middle.width, middle.height), by, window, cx);
+}
+
+pub fn scroll_sessions(by: Pixels, window: AnyWindowHandle, cx: &mut TestAppContext) {
+    let on_the_list =
+        first_letter("Sessions", sessions_column, window, cx) + point(px(0.), px(100.));
+    scroll_at(on_the_list, by, window, cx);
+}
+
+fn scroll_at(
+    position: Point<Pixels>,
+    by: Pixels,
+    window: AnyWindowHandle,
+    cx: &mut TestAppContext,
+) {
     let mut cx = VisualTestContext::from_window(window, cx);
-    let middle = cx.update(|window, _| window.bounds().size / 2.);
     cx.simulate_event(ScrollEvent {
-        position: point(middle.width, middle.height),
+        position,
         delta: ScrollDelta::Pixels(point(px(0.), by)),
         ..ScrollEvent::default()
     });
@@ -222,6 +260,14 @@ pub fn frames_drawn(window: AnyWindowHandle, cx: &mut TestAppContext) -> u64 {
             .frame_duration_snapshot()
             .draw_duration_histogram
             .len()
+    })
+    .expect("the window is open")
+}
+
+pub fn has_button(label: &str, window: AnyWindowHandle, cx: &mut TestAppContext) -> bool {
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.try_find_by_label(label).is_some()
     })
     .expect("the window is open")
 }
@@ -246,15 +292,24 @@ pub fn unsent_message(window: AnyWindowHandle, cx: &mut TestAppContext) -> Strin
     .expect("the window is open")
 }
 
+pub fn click_session(title: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
+    let position = first_letter(title, sessions_column, window, cx);
+    click_at(position, window, cx);
+}
+
 pub fn click_text(text: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
-    let position = first_letter(text, window, cx);
+    let position = first_letter(text, content, window, cx);
+    click_at(position, window, cx);
+}
+
+fn click_at(position: Point<Pixels>, window: AnyWindowHandle, cx: &mut TestAppContext) {
     let mut cx = VisualTestContext::from_window(window, cx);
     cx.simulate_mouse_move(position, None, Modifiers::none());
     cx.simulate_click(position, Modifiers::none());
 }
 
 pub fn double_click_text(text: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {
-    let position = first_letter(text, window, cx);
+    let position = first_letter(text, content, window, cx);
     click_text(text, window, cx);
     let mut cx = VisualTestContext::from_window(window, cx);
     cx.simulate_event(MouseDownEvent {
@@ -269,13 +324,41 @@ pub fn double_click_text(text: &str, window: AnyWindowHandle, cx: &mut TestAppCo
     });
 }
 
-fn first_letter(text: &str, window: AnyWindowHandle, cx: &mut TestAppContext) -> Point<Pixels> {
+fn first_letter(
+    text: &str,
+    texts_in_part: impl FnOnce(&Window) -> Vec<TextSnapshot>,
+    window: AnyWindowHandle,
+    cx: &mut TestAppContext,
+) -> Point<Pixels> {
     cx.update_window(window, |_, window, _| {
-        let shown = texts(window);
+        let shown = texts_in_part(window);
         let shown = shown.iter().find(|shown| shown.text() == text);
         shown.expect("the text is shown").bounds().origin + point(px(5.), px(10.))
     })
     .expect("the window is open")
+}
+
+fn title_bar(window: &Window) -> Vec<TextSnapshot> {
+    texts_in(&TITLE_BAR, window)
+}
+
+fn sessions_column(window: &Window) -> Vec<TextSnapshot> {
+    texts_in(&SESSIONS_COLUMN, window)
+}
+
+fn texts_in(part: &ElementId, window: &Window) -> Vec<TextSnapshot> {
+    let mut texts = texts(window);
+    texts.retain(|text| text.path().contains(part));
+    texts
+}
+
+fn content(window: &Window) -> Vec<TextSnapshot> {
+    let mut texts = texts(window);
+    texts.retain(|text| {
+        let path = text.path();
+        !path.contains(&TITLE_BAR) && !path.contains(&SESSIONS_COLUMN)
+    });
+    texts
 }
 
 pub fn is_running(process_id: &str) -> bool {

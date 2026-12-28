@@ -1,6 +1,6 @@
 use session_model::{
-    Action, AgentProcess, Entry, Event, Look, Outcome, Progress, SavedSession, Session, StartedBy,
-    Step, StepResult, StepState, Target, Work,
+    Action, AgentProcess, Entry, Event, Look, Outcome, Progress, SavedActivity, SavedSession,
+    Session, StartedBy, Step, StepResult, StepState, Target, Work,
 };
 use std::sync::Arc;
 
@@ -41,7 +41,7 @@ fn a_message_that_started_no_turn_is_handed_back_once() {
 
 #[test]
 fn a_session_its_agent_lost_starts_afresh() {
-    let mut session = Session::restore(saved(false));
+    let mut session = Session::restore(saved(SavedActivity::Quiet));
     session.send("eight".into()).expect("it is ready");
     session.apply(lost());
     assert_eq!(
@@ -105,7 +105,7 @@ fn closing_in_the_middle_of_a_turn_says_it_was_stopped() {
         [Entry::Reply("Once upon".into()), Entry::Stopped]
     );
     let unsaved = session.take_unsaved().expect("nothing was saved yet");
-    assert!(!unsaved.progress.is_working);
+    assert_eq!(unsaved.progress.activity, SavedActivity::NeedsReview);
 }
 
 #[test]
@@ -127,7 +127,7 @@ fn only_what_changed_needs_saving() {
     session.apply(finished());
     let unsaved = session.take_unsaved().expect("the turn ended");
     assert!(unsaved.entries.is_empty());
-    assert!(!unsaved.progress.is_working);
+    assert_eq!(unsaved.progress.activity, SavedActivity::NeedsReview);
 
     session.apply(resumable());
     let unsaved = session.take_unsaved().expect("it can be resumed");
@@ -155,29 +155,34 @@ fn the_last_agents_process_stays_saved_after_it_stops() {
 #[test]
 fn background_work_counts_as_work_after_the_turn() {
     let mut session = answered();
-    let mut is_working = |running| {
+    let mut saved_as = |running| {
         session.apply(Event::BackgroundTasks { running });
         session
             .take_unsaved()
-            .map(|unsaved| unsaved.progress.is_working)
+            .map(|unsaved| unsaved.progress.activity)
     };
-    assert_eq!(is_working(1), Some(true));
-    assert_eq!(is_working(0), Some(false));
+    assert_eq!(saved_as(1), Some(SavedActivity::Working));
+    assert_eq!(saved_as(0), Some(SavedActivity::NeedsReview));
 }
 
 #[test]
 fn a_session_that_was_never_closed_says_its_work_was_cut_off() {
-    for (is_working, added) in [(false, vec![]), (true, vec![Entry::CutOff])] {
-        let mut session = Session::restore(saved(is_working));
+    for (activity, added) in [
+        (SavedActivity::Quiet, vec![]),
+        (SavedActivity::NeedsReview, vec![]),
+        (SavedActivity::Working, vec![Entry::CutOff]),
+    ] {
+        let was_cut_off = !added.is_empty();
+        let mut session = Session::restore(saved(activity));
         assert!(!session.is_in_a_turn());
         assert_eq!(session.entries()[2..], added);
-        assert_eq!(session.take_unsaved().is_some(), is_working);
+        assert_eq!(session.take_unsaved().is_some(), was_cut_off);
     }
 }
 
 #[test]
 fn restored_sessions_count_on_from_where_they_were() {
-    let mut session = Session::restore(saved(false));
+    let mut session = Session::restore(saved(SavedActivity::Quiet));
     session.send("eight".into()).expect("it is ready");
     assert_eq!(session.entries()[2], request(8));
     assert_eq!(positions(&mut session), [102]);
@@ -186,7 +191,7 @@ fn restored_sessions_count_on_from_where_they_were() {
 
 #[test]
 fn older_entries_come_and_go_without_changing_the_rest() {
-    let mut session = Session::restore(saved(false));
+    let mut session = Session::restore(saved(SavedActivity::Quiet));
     session.add_older((1..=6).map(request).collect());
     assert_eq!(session.first_loaded(), 94);
     assert_eq!(session.entries()[6..8], [request(7), reply()]);
@@ -199,7 +204,7 @@ fn older_entries_come_and_go_without_changing_the_rest() {
 
 #[test]
 fn nothing_running_or_unsaved_is_forgotten() {
-    let mut session = Session::restore(saved(false));
+    let mut session = Session::restore(saved(SavedActivity::Quiet));
     session.send("eight".into()).expect("it is ready");
     assert_eq!(session.forget_all_but(0), 2);
 
@@ -236,7 +241,7 @@ fn a_restored_look_is_left_as_it_was() {
     let look = Look::restore([(Target::File("deliver.ts".into()), StepResult::Unknown)]);
     let mut session = Session::restore(SavedSession {
         latest: vec![Entry::Look(look)],
-        ..saved(false)
+        ..saved(SavedActivity::Quiet)
     });
     session.apply(Event::StepStarted {
         id: "a".into(),
@@ -258,11 +263,11 @@ fn a_restored_look_is_left_as_it_was() {
     assert_eq!(tries, expected);
 }
 
-fn saved(is_working: bool) -> SavedSession {
+fn saved(activity: SavedActivity) -> SavedSession {
     SavedSession {
         progress: Progress {
             resume_from: Some("agent-1".into()),
-            is_working,
+            activity,
             agent: None,
         },
         requests: 7,
