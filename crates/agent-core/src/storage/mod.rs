@@ -6,6 +6,7 @@ mod leftover_agents;
 pub use error::StorageError;
 pub use leftover_agents::Opening;
 
+use crate::git::Worktree;
 use rusqlite::Connection;
 use session_model::{Activity, Entry, SavedSession, Unsaved};
 use std::{
@@ -30,7 +31,7 @@ pub struct SessionId(i64);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionSummary {
     pub id: SessionId,
-    pub folder: Arc<Path>,
+    pub worktree: Worktree,
     pub title: Arc<str>,
     pub last_message: SystemTime,
     pub activity: Activity,
@@ -58,7 +59,7 @@ struct Unwritten {
 type Changes = BTreeMap<SessionId, ChangedSession>;
 
 struct ChangedSession {
-    folder: Arc<Path>,
+    worktree: Worktree,
     last_message: SystemTime,
     unsaved: Unsaved,
 }
@@ -92,12 +93,12 @@ impl Storage {
     pub fn change_session(
         &self,
         id: SessionId,
-        folder: Arc<Path>,
+        worktree: Worktree,
         last_message: SystemTime,
         unsaved: Unsaved,
     ) {
         let changed = ChangedSession {
-            folder,
+            worktree,
             last_message,
             unsaved,
         };

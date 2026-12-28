@@ -1,5 +1,7 @@
 mod launch;
 
+use agent_core::Project;
+use app::Places;
 use platform::folder;
 use providers::Provider;
 use std::{env, process};
@@ -11,7 +13,13 @@ fn main() {
         eprintln!("{problem}");
         process::exit(1);
     });
-    let Some(data) = folder::app_data() else {
+    let project = opened.map(|folder| {
+        Project::containing(&folder).unwrap_or_else(|error| {
+            eprintln!("Couldn't open {} as a project. {error}", folder.display());
+            process::exit(1);
+        })
+    });
+    let (Some(data), Some(worktrees)) = (folder::app_data(), folder::worktrees()) else {
         eprintln!("Couldn't find your home folder.");
         process::exit(1);
     };
@@ -19,5 +27,9 @@ fn main() {
         eprintln!("Couldn't start the thread that talks to agents: {error}");
         process::exit(1);
     });
-    gpui_kit::application().run(move |cx| app::start(cx, provider, data.join(SESSIONS), opened));
+    let places = Places {
+        sessions: data.join(SESSIONS),
+        worktrees,
+    };
+    gpui_kit::application().run(move |cx| app::start(cx, provider, places, project));
 }

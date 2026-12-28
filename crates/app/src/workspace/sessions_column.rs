@@ -38,6 +38,7 @@ impl Workspace {
     pub(super) fn sessions_column(
         &self,
         shown: Option<SessionId>,
+        has_project: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let rows = uniform_list(
@@ -47,10 +48,13 @@ impl Workspace {
                 let sessions = &workspace.sessions;
                 let rows = sessions.rows().skip(drawn.start).take(drawn.len());
                 rows.map(|row| match row {
-                    Row::Folder(path) => folder(sessions.folder_label(path)).into_any_element(),
-                    Row::Session(summary) => {
-                        session(summary, &sessions.folder_label(&summary.folder), shown, cx)
-                    }
+                    Row::Project(shown) => project(sessions.label(shown)).into_any_element(),
+                    Row::Session(summary) => session(
+                        summary,
+                        &sessions.label(&summary.worktree.project),
+                        shown,
+                        cx,
+                    ),
                 })
                 .collect()
             }),
@@ -77,7 +81,7 @@ impl Workspace {
                     .typography(theme::UI_STRONG)
                     .text_color(theme::ON_SURFACE)
                     .child(div().child("Sessions").test_text("Sessions"))
-                    .when(shown.is_some(), |header| header.child(add_button())),
+                    .when(has_project, |header| header.child(add_button())),
             )
             .child(rows.flex_1().min_h_0())
     }
@@ -99,7 +103,7 @@ fn add_button() -> Button {
         }))
 }
 
-fn folder(name: SharedString) -> Div {
+fn project(name: SharedString) -> Div {
     div()
         .flex()
         .items_end()
@@ -113,7 +117,7 @@ fn folder(name: SharedString) -> Div {
 
 fn session(
     summary: &SessionSummary,
-    folder: &str,
+    project: &str,
     shown: Option<SessionId>,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
@@ -127,9 +131,9 @@ fn session(
         theme::ON_SURFACE_MUTED
     };
     let spoken = if is_shown {
-        format!("{title}, {folder}, {label}, open")
+        format!("{title}, {project}, {label}, open")
     } else {
-        format!("{title}, {folder}, {label}")
+        format!("{title}, {project}, {label}")
     };
     let go_there = cx.listener(move |workspace, _, window, cx| {
         workspace.go_to(id, window, cx);

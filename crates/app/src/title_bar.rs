@@ -12,7 +12,7 @@ use gpui_kit::{
 const HEIGHT: Pixels = px(46.);
 const WINDOW_BUTTONS_WIDTH: Pixels = px(86.);
 const SMALLEST_WINDOW: Size<Pixels> = size(px(640.), px(400.));
-const FOLDER_WIDTH: Pixels = px(240.);
+const PROJECT_WIDTH: Pixels = px(240.);
 const PICTURE_WIDTH: Pixels = px(15.);
 const PICTURE_HEIGHT: Pixels = px(13.);
 const PICTURE_CORNER: Pixels = px(2.);
@@ -54,7 +54,7 @@ pub fn title_bar() -> Stateful<Div> {
         })
 }
 
-pub fn title(name: SharedString, folder: SharedString) -> Div {
+pub fn title(name: SharedString, project: SharedString) -> Div {
     div()
         .flex()
         .min_w_0()
@@ -70,12 +70,12 @@ pub fn title(name: SharedString, folder: SharedString) -> Div {
         .child(
             div()
                 .flex_none()
-                .max_w(FOLDER_WIDTH)
+                .max_w(PROJECT_WIDTH)
                 .truncate()
                 .typography(theme::UI)
                 .text_color(theme::ON_SURFACE_MUTED)
-                .child(folder.clone())
-                .test_text(folder),
+                .child(project.clone())
+                .test_text(project),
         )
 }
 

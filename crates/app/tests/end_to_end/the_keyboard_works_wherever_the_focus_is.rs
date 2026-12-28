@@ -1,5 +1,5 @@
 use crate::driver::{
-    Folder, click, open_folder, press, send, sessions_shown, start, type_message, unsent_message,
+    Folder, click, open_project, press, send, sessions_shown, start, type_message, unsent_message,
     wait_until_shown,
 };
 use gpui_kit::{AnyWindowHandle, TestAppContext};
@@ -30,7 +30,7 @@ async fn hiding_the_sessions_while_one_has_the_focus_keeps_the_shortcuts(cx: &mu
 
 async fn greet_twice(folder: &Folder, cx: &mut TestAppContext) -> AnyWindowHandle {
     let window = start(folder, cx);
-    open_folder(window, folder, cx);
+    open_project(window, folder, cx);
     for request in ["Say hello 1", "Say hello 2"] {
         press("cmd-n", window, cx);
         send(request, window, cx);

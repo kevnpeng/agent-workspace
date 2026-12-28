@@ -1,5 +1,5 @@
 use crate::driver::{
-    Folder, open_folder, press, quit, send, shown, start, start_in, title_shown, type_message,
+    Folder, open_project, press, quit, send, shown, start, start_in, title_shown, type_message,
     unsent_message, wait_until_shown,
 };
 use gpui_kit::{AnyWindowHandle, TestAppContext};
@@ -45,7 +45,7 @@ async fn a_new_session_replaces_the_last_one_only_once_it_has_a_message(
 
 async fn greet(folder: &Folder, cx: &mut TestAppContext) -> AnyWindowHandle {
     let window = start(folder, cx);
-    open_folder(window, folder, cx);
+    open_project(window, folder, cx);
     send("Say hello", window, cx);
     wait_until_shown(&GREETED, window, cx).await;
     window
@@ -58,7 +58,7 @@ async fn an_unsent_new_session_moves_to_the_folder_opened_next(cx: &mut TestAppC
         Folder::called("second", "draft-2"),
     );
     let window = greet(&first, cx).await;
-    open_folder(window, &second, cx);
+    open_project(window, &second, cx);
     type_message("Repeat what I said", window, cx);
 
     press("ctrl-tab", window, cx);
@@ -68,7 +68,7 @@ async fn an_unsent_new_session_moves_to_the_folder_opened_next(cx: &mut TestAppC
     assert_eq!(title_shown(window, cx), ["New session", "first"]);
     assert_eq!(unsent_message(window, cx), "Repeat what I said");
 
-    open_folder(window, &second, cx);
+    open_project(window, &second, cx);
     assert_eq!(title_shown(window, cx), ["New session", "second"]);
     press("enter", window, cx);
     wait_until_shown(&REMEMBERS_NOTHING, window, cx).await;

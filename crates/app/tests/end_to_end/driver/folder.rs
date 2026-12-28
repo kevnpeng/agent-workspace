@@ -4,6 +4,8 @@ use std::{
     process::{self, Command},
 };
 
+const MAKE_A_REPOSITORY: &str = "unset GIT_DIR GIT_COMMON_DIR GIT_INDEX_FILE GIT_WORK_TREE; git init --quiet && git -c user.name=Ferry -c user.email=ferry@example.com -c commit.gpgsign=false commit --quiet --allow-empty --message one";
+
 pub struct Folder(PathBuf);
 
 impl Folder {
@@ -12,9 +14,18 @@ impl Folder {
     }
 
     pub fn called(project: &str, name: &str) -> Self {
-        let temporary = env::temp_dir().join(format!("marimba-{}-{name}", process::id()));
-        let path = temporary.join(project);
+        let temporary = env::temp_dir().canonicalize();
+        let temporary = temporary.expect("the temporary folder exists");
+        let path = temporary
+            .join(format!("marimba-{}-{name}", process::id()))
+            .join(project);
         fs::create_dir_all(&path).expect("the temporary folder is writable");
+        let made = Command::new("sh")
+            .args(["-c", MAKE_A_REPOSITORY])
+            .current_dir(&path)
+            .status()
+            .expect("sh runs");
+        assert!(made.success(), "the repository wasn't made");
         Self(path)
     }
 
@@ -48,6 +59,25 @@ impl Folder {
 
     pub fn sessions(&self) -> PathBuf {
         self.temporary().join("data/sessions.sqlite")
+    }
+
+    pub fn git(&self, arguments: &[&str]) {
+        let git = Command::new("env")
+            .args(["-u", "GIT_DIR", "-u", "GIT_COMMON_DIR"])
+            .args(["-u", "GIT_INDEX_FILE", "-u", "GIT_WORK_TREE", "git"])
+            .args(arguments)
+            .current_dir(&self.0)
+            .status();
+        assert!(git.expect("git runs").success(), "{arguments:?}");
+    }
+
+    pub fn worktrees(&self) -> PathBuf {
+        self.temporary().join("worktrees")
+    }
+
+    pub fn last_worked_in(&self) -> PathBuf {
+        let folder = fs::read_to_string(self.0.join("worked-in"));
+        folder.expect("the agent started").into()
     }
 
     fn temporary(&self) -> &Path {

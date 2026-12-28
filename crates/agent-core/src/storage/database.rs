@@ -2,6 +2,7 @@ use super::{
     ChangedSession, Changes, LONGEST_TITLE, Layout, SessionId, SessionSummary, StorageError,
     entries,
 };
+use crate::git::{Project, Worktree};
 use platform::folder;
 use rusqlite::{Connection, Row, TransactionBehavior, params};
 use session_model::{AgentProcess, Progress, SavedActivity, SavedSession};
@@ -13,11 +14,12 @@ use std::{
 
 const PATIENCE: Duration = Duration::from_millis(500);
 const NOT_CREATED: i64 = 0;
-const VERSION: i64 = 4;
+const VERSION: i64 = 5;
 const TABLES: &str = "
 CREATE TABLE session (
     id INTEGER PRIMARY KEY,
-    folder BLOB NOT NULL,
+    project BLOB NOT NULL,
+    worktree BLOB NOT NULL,
     last_message INTEGER NOT NULL,
     activity TEXT NOT NULL,
     resume_from TEXT,
@@ -104,7 +106,7 @@ pub fn layout(connection: &Connection) -> Result<Layout, StorageError> {
 
 pub fn sessions(connection: &Connection) -> Result<Vec<SessionSummary>, StorageError> {
     let mut select = connection.prepare(
-        "SELECT id, folder, coalesce(substr(text, 1, ?1), '') AS first_message,
+        "SELECT id, project, worktree, coalesce(substr(text, 1, ?1), '') AS first_message,
                 last_message, activity
          FROM session LEFT JOIN entry ON entry.session = id AND position = 0",
     )?;
@@ -112,7 +114,10 @@ pub fn sessions(connection: &Connection) -> Result<Vec<SessionSummary>, StorageE
         let first_message: String = row.get("first_message")?;
         Ok(SessionSummary {
             id: SessionId(row.get("id")?),
-            folder: folder::from_bytes(row.get("folder")?).into(),
+            worktree: Worktree {
+                project: Project::saved(folder::from_bytes(row.get("project")?).into()),
+                folder: folder::from_bytes(row.get("worktree")?).into(),
+            },
             title: SessionSummary::title_for(&first_message),
             last_message: UNIX_EPOCH + Duration::from_millis(row.get("last_message")?),
             activity: activity(row)?.once_reopened(),
@@ -173,7 +178,7 @@ fn save_session(
     connection: &Connection,
     id: SessionId,
     ChangedSession {
-        folder,
+        worktree,
         last_message,
         unsaved,
     }: &ChangedSession,
@@ -181,16 +186,17 @@ fn save_session(
     let progress = &unsaved.progress;
     connection
         .prepare_cached(
-            "INSERT INTO session (id, folder, resume_from, activity,
+            "INSERT INTO session (id, project, worktree, resume_from, activity,
                                   process_id, process_started_at, last_message)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-             ON CONFLICT (id) DO UPDATE SET resume_from = ?3, activity = ?4,
-                                            process_id = ?5, process_started_at = ?6,
-                                            last_message = ?7",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT (id) DO UPDATE SET resume_from = ?4, activity = ?5,
+                                            process_id = ?6, process_started_at = ?7,
+                                            last_message = ?8",
         )?
         .execute(params![
             id.0,
-            folder::to_bytes(folder),
+            folder::to_bytes(worktree.project.folder()),
+            folder::to_bytes(&worktree.folder),
             progress.resume_from,
             activity_column(progress.activity),
             progress.agent.map(|agent| agent.id),

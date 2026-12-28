@@ -1,5 +1,5 @@
 use crate::driver::{
-    Folder, open_folder, press, send, start, type_message, unsent_message, wait_until_shown,
+    Folder, open_project, press, send, start, type_message, unsent_message, wait_until_shown,
 };
 use gpui_kit::TestAppContext;
 use std::fs;
@@ -8,7 +8,7 @@ use std::fs;
 async fn each_message_gets_its_own_reply(cx: &mut TestAppContext) {
     let folder = Folder::new("replies");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
 
     send("Say hello", window, cx);
     wait_until_shown(&["Say hello", "Hello."], window, cx).await;
@@ -33,7 +33,7 @@ async fn each_message_gets_its_own_reply(cx: &mut TestAppContext) {
 async fn a_message_typed_during_a_turn_is_kept(cx: &mut TestAppContext) {
     let folder = Folder::new("kept");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Keep working", window, cx);
     let working = ["Keep working", "Working on it.", "Working"];
     wait_until_shown(&working, window, cx).await;
@@ -49,7 +49,7 @@ async fn a_message_typed_during_a_turn_is_kept(cx: &mut TestAppContext) {
 async fn a_blank_message_is_not_sent(cx: &mut TestAppContext) {
     let folder = Folder::new("blank");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
 
     press("enter", window, cx);
     send("  ", window, cx);
@@ -62,7 +62,7 @@ async fn a_blank_message_is_not_sent(cx: &mut TestAppContext) {
 async fn work_that_finishes_later_is_added_to_the_conversation(cx: &mut TestAppContext) {
     let folder = Folder::new("later");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
 
     send("Build in the background", window, cx);
     let building = [

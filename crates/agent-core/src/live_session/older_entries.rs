@@ -41,7 +41,7 @@ impl LiveSession {
         }
     }
 
-    pub fn why_older_is_missing(&self) -> Option<&Arc<str>> {
+    pub(super) fn why_older_is_missing(&self) -> Option<&Arc<str>> {
         match &self.older {
             OlderEntries::Unreadable(problem) => Some(problem),
             OlderEntries::NotLoading | OlderEntries::Loading => None,

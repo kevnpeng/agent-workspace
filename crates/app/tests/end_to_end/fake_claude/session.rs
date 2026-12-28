@@ -1,32 +1,42 @@
 use crate::{next_line, output};
-use std::{env, fs, mem, path::Path, process};
+use std::{
+    env, fs, mem,
+    path::{Path, PathBuf},
+    process,
+};
 
 pub struct Session {
+    worktree: PathBuf,
     id: String,
     earlier_requests: String,
     requests: String,
 }
 
 impl Session {
-    pub fn open() -> Self {
+    pub fn open(worktree: PathBuf) -> Self {
         let Some(id) = argument("--resume") else {
-            return Self::new(format!("claude-{}", process::id()));
+            return Self::new(worktree, format!("claude-{}", process::id()));
         };
         if !Path::new(&id).exists() {
             refuse(&id);
         }
         Self {
             requests: fs::read_to_string(&id).expect("the session is text"),
-            ..Self::new(id)
+            ..Self::new(worktree, id)
         }
     }
 
-    fn new(id: String) -> Self {
+    fn new(worktree: PathBuf, id: String) -> Self {
         Self {
+            worktree,
             id,
             earlier_requests: String::new(),
             requests: String::new(),
         }
+    }
+
+    pub fn worktree(&self) -> &Path {
+        &self.worktree
     }
 
     pub fn id(&self) -> &str {
@@ -44,7 +54,10 @@ impl Session {
     }
 
     pub fn clear(&mut self) {
-        *self = Self::new(format!("{}-cleared", self.id));
+        *self = Self::new(
+            mem::take(&mut self.worktree),
+            format!("{}-cleared", self.id),
+        );
         self.save();
     }
 

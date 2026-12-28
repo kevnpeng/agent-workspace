@@ -181,6 +181,28 @@ fn a_session_that_was_never_closed_says_its_work_was_cut_off() {
 }
 
 #[test]
+fn a_request_no_agent_ever_got_is_handed_back_after_reopening() {
+    for (activity, added) in [
+        (SavedActivity::Working, vec![Entry::Stopped]),
+        (SavedActivity::NeedsReview, vec![]),
+    ] {
+        let mut session = Session::restore(SavedSession {
+            progress: Progress {
+                activity,
+                ..Progress::default()
+            },
+            requests: 8,
+            latest: vec![request(8)],
+            ..SavedSession::default()
+        });
+        assert_eq!(session.entries()[1..], added);
+        assert_eq!(session.take_undelivered(), Some("eight".into()));
+    }
+    let mut session = Session::restore(saved(SavedActivity::Working));
+    assert_eq!(session.take_undelivered(), None);
+}
+
+#[test]
 fn restored_sessions_count_on_from_where_they_were() {
     let mut session = Session::restore(saved(SavedActivity::Quiet));
     session.send("eight".into()).expect("it is ready");
@@ -268,7 +290,10 @@ fn saved(activity: SavedActivity) -> SavedSession {
         progress: Progress {
             resume_from: Some("agent-1".into()),
             activity,
-            agent: None,
+            agent: Some(AgentProcess {
+                id: 7,
+                started_at: 70,
+            }),
         },
         requests: 7,
         first_loaded: 100,

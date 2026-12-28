@@ -1,5 +1,5 @@
 use crate::driver::{
-    Folder, RESTS_AFTER, click, click_session, click_text, frames_drawn, is_running, open_folder,
+    Folder, RESTS_AFTER, click, click_session, click_text, frames_drawn, is_running, open_project,
     press, press_at_once, quit, send, sessions_shown, shown, start, type_message, unsent_message,
     wait_for_sessions, wait_until, wait_until_shown,
 };
@@ -10,7 +10,7 @@ use std::fs;
 async fn a_session_keeps_going_while_another_is_open(cx: &mut TestAppContext) {
     let folder = Folder::new("side-by-side");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     assert_eq!(sessions_shown(window, cx), ["Sessions"]);
     send("Start writing", window, cx);
     wait_until_shown(&["Start writing", "Once upon", "Working"], window, cx).await;
@@ -34,7 +34,7 @@ async fn a_session_keeps_going_while_another_is_open(cx: &mut TestAppContext) {
 fn writing_in_another_session_draws_nothing(cx: &mut TestAppContext) {
     let folder = Folder::new("quiet-writing");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     let request = "Write 5000 words when told";
     send(request, window, cx);
     press("cmd-n", window, cx);
@@ -51,7 +51,7 @@ fn writing_in_another_session_draws_nothing(cx: &mut TestAppContext) {
 async fn every_idle_agent_is_stopped_whether_or_not_it_is_open(cx: &mut TestAppContext) {
     let folder = Folder::new("all-idle");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     let mut agents = Vec::new();
     for request in ["Say hello first", "Say hello second"] {
         press("cmd-n", window, cx);
@@ -83,7 +83,7 @@ async fn every_idle_agent_is_stopped_whether_or_not_it_is_open(cx: &mut TestAppC
 async fn what_a_session_allowed_lasts_while_another_is_open(cx: &mut TestAppContext) {
     let folder = Folder::new("allowed-elsewhere");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Ask to run make", window, cx);
     wait_for_sessions(
         &["Sessions", "project", "Ask to run make", "approve"],
@@ -111,7 +111,7 @@ async fn what_a_session_allowed_lasts_while_another_is_open(cx: &mut TestAppCont
 async fn an_unsent_message_waits_for_its_session(cx: &mut TestAppContext) {
     let folder = Folder::new("drafts");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Say hello", window, cx);
     wait_until_shown(&["Say hello", "Hello."], window, cx).await;
     cx.executor().advance_clock(RESTS_AFTER);
@@ -131,7 +131,7 @@ async fn an_unsent_message_waits_for_its_session(cx: &mut TestAppContext) {
 async fn the_keyboard_moves_between_sessions(cx: &mut TestAppContext) {
     let folder = Folder::new("keyboard");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     let requests = ["Say hello 1", "Say hello 2", "Say hello 3"];
     for request in requests {
         press("cmd-n", window, cx);
@@ -156,7 +156,7 @@ async fn a_session_that_loads_late_does_not_replace_a_new_one(
 ) {
     let folder = Folder::new("loads-late");
     let window = start(&folder, before);
-    open_folder(window, &folder, before);
+    open_project(window, &folder, before);
     for request in ["Say hello 1", "Say hello 2"] {
         press("cmd-n", window, before);
         send(request, window, before);
@@ -178,7 +178,7 @@ async fn pressing_twice_quickly_moves_two_sessions(
 ) {
     let folder = Folder::new("pressed-twice");
     let window = start(&folder, before);
-    open_folder(window, &folder, before);
+    open_project(window, &folder, before);
     for request in ["Say hello 1", "Say hello 2", "Say hello 3"] {
         press("cmd-n", window, before);
         send(request, window, before);

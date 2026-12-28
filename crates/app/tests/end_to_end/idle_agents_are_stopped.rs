@@ -1,5 +1,5 @@
 use crate::driver::{
-    Folder, RESTS_AFTER, click_text, is_running, open_folder, send, shown, start, wait_until,
+    Folder, RESTS_AFTER, click_text, is_running, open_project, send, shown, start, wait_until,
     wait_until_shown,
 };
 use gpui_kit::TestAppContext;
@@ -26,7 +26,7 @@ const ASKING: [&str; 11] = [
 async fn an_idle_agent_is_stopped_and_the_next_message_goes_on(cx: &mut TestAppContext) {
     let folder = Folder::new("resting");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Say hello", window, cx);
     wait_until_shown(&GREETED, window, cx).await;
     let agent = folder.last_agent();
@@ -46,7 +46,7 @@ async fn an_idle_agent_is_stopped_and_the_next_message_goes_on(cx: &mut TestAppC
 async fn what_was_cleared_stays_cleared_after_a_rest(cx: &mut TestAppContext) {
     let folder = Folder::new("cleared");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Say hello", window, cx);
     wait_until_shown(&GREETED, window, cx).await;
     send("/clear", window, cx);
@@ -68,7 +68,7 @@ async fn what_was_cleared_stays_cleared_after_a_rest(cx: &mut TestAppContext) {
 async fn a_message_puts_off_the_rest(cx: &mut TestAppContext) {
     let folder = Folder::new("not-resting");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Say hello", window, cx);
     wait_until_shown(&GREETED, window, cx).await;
     let agent = folder.last_agent();
@@ -111,7 +111,7 @@ async fn an_agent_rests_only_once_its_background_work_is_done(cx: &mut TestAppCo
 async fn what_was_allowed_for_the_session_is_still_allowed_after_a_rest(cx: &mut TestAppContext) {
     let folder = Folder::new("allowed");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Ask to run make", window, cx);
     wait_until_shown(&ASKING, window, cx).await;
     click_text("Allow for this session", window, cx);
@@ -131,7 +131,7 @@ async fn what_was_allowed_for_the_session_is_still_allowed_after_a_rest(cx: &mut
 async fn assert_left_running(request: &str, expected: &[&str], cx: &mut TestAppContext) -> Folder {
     let folder = Folder::new(&request.replace(' ', "-"));
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send(request, window, cx);
     wait_until_shown(expected, window, cx).await;
     cx.executor().advance_clock(HOUR);

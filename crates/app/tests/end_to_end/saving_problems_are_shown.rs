@@ -1,5 +1,5 @@
 use crate::driver::{
-    Folder, RESTS_AFTER, click_session, open_folder, press, quit, scroll, send, shown, start,
+    Folder, RESTS_AFTER, click_session, open_project, press, quit, scroll, send, shown, start,
     wait_until, wait_until_shown,
 };
 use gpui_kit::{AnyWindowHandle, TestAppContext, px};
@@ -118,7 +118,7 @@ fn earlier_messages_that_cannot_be_read_say_so(
 
 fn ask(request: &str, answer: &str, folder: &Folder, cx: &mut TestAppContext) -> AnyWindowHandle {
     let window = start(folder, cx);
-    open_folder(window, folder, cx);
+    open_project(window, folder, cx);
     send(request, window, cx);
     wait_until("the turn never ended", || {
         cx.run_until_parked();

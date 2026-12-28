@@ -1,6 +1,6 @@
 use crate::{
     button,
-    menu::OpenFolder,
+    menu::OpenProject,
     theme::{self, TypographyExt},
 };
 use gpui_kit::{
@@ -9,7 +9,7 @@ use gpui_kit::{
 
 const TEXT_WIDTH: Pixels = px(440.);
 
-pub fn folder_screen(agent_name: &str) -> impl IntoElement {
+pub fn project_screen(agent_name: &str) -> impl IntoElement {
     centred()
         .child(
             div()
@@ -18,16 +18,14 @@ pub fn folder_screen(agent_name: &str) -> impl IntoElement {
                 .gap(theme::SPACING_SM)
                 .max_w(TEXT_WIDTH)
                 .text_center()
+                .child("Open a project that uses Git. Each session gets its own branch, and its own copy of the files in a worktree.")
                 .child(format!(
-                    "{agent_name} can read and change files in the folder you open."
-                ))
-                .child(format!(
-                    "Only open folders you trust. A folder's own settings can make {agent_name} run commands without asking you."
+                    "Only open projects you trust. A project's own settings can make {agent_name} run commands without asking you."
                 )),
         )
         .child(
-            button::secondary("open-folder", "Open folder")
-                .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenFolder), cx)),
+            button::secondary("open-project", "Open project")
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenProject), cx)),
         )
 }
 

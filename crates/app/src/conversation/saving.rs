@@ -1,9 +1,9 @@
 use super::Conversation;
 use crate::storage_writer::StorageWriter;
 use agent_core::StorageError;
-use gpui_kit::{App, AppContext, Context};
+use gpui_kit::{AppContext, Context};
 use session_model::Entry;
-use std::{future::Future, sync::Arc};
+use std::future::Future;
 
 impl Conversation {
     pub(super) fn save(&mut self, cx: &mut Context<Self>) {
@@ -22,11 +22,6 @@ impl Conversation {
             }
             stopping.await;
         }
-    }
-
-    pub(super) fn problems<'a>(&'a self, cx: &'a App) -> impl Iterator<Item = &'a Arc<str>> {
-        let older = self.session.why_older_is_missing();
-        older.into_iter().chain(self.writer.read(cx).problem())
     }
 
     pub(super) fn load_older(&mut self, cx: &mut Context<Self>) {

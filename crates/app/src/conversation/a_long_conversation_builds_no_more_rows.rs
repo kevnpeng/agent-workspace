@@ -1,5 +1,6 @@
 use super::*;
-use agent_core::{SessionSummary, Storage};
+use crate::theme;
+use agent_core::{Project, SessionSummary, Storage, Worktree};
 use gpui_kit::{AppContext, ListOffset, TestAppContext, WindowHandle};
 use providers::Provider;
 use session_model::{Activity, Entry, SavedSession};
@@ -87,7 +88,10 @@ fn conversation(folder: &Folder, cx: &mut TestAppContext) -> WindowHandle<Conver
     cx.add_window(|window, cx| {
         let summary = SessionSummary {
             id: storage.new_session(),
-            folder: folder.0.as_path().into(),
+            worktree: Worktree {
+                project: Project::saved(folder.0.as_path().into()),
+                folder: folder.0.as_path().into(),
+            },
             title: "one".into(),
             last_message: SystemTime::now(),
             activity: Activity::Quiet,

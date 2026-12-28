@@ -1,9 +1,8 @@
 mod visible_text;
 mod wording;
 
-use super::rows;
 use crate::{
-    button,
+    button, column,
     theme::{self, TypographyExt},
 };
 use gpui_kit::{
@@ -193,7 +192,7 @@ fn code(text: String) -> Div {
         .bg(theme::SURFACE)
         .typography(theme::CODE)
         .text_color(theme::ON_SURFACE)
-        .child(rows::text("text", &text))
+        .child(column::text("text", &text))
 }
 
 fn note(text: impl Into<SharedString>) -> Div {

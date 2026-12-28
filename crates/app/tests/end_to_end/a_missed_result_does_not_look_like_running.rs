@@ -1,4 +1,4 @@
-use crate::driver::{Folder, open_folder, send, start, wait_until_shown};
+use crate::driver::{Folder, open_project, send, start, wait_until_shown};
 use gpui_kit::TestAppContext;
 use std::fs;
 
@@ -6,7 +6,7 @@ use std::fs;
 async fn steps_and_approvals_end_with_their_turn(cx: &mut TestAppContext) {
     let folder = Folder::new("missed");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Send nothing readable", window, cx);
     let asking = [
         &["Send nothing readable", "Reading", "deliver.ts"][..],

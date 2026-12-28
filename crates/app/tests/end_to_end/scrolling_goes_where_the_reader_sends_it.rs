@@ -1,5 +1,5 @@
 use crate::driver::{
-    Folder, can_send, on_screen, open_folder, press, quit, scroll, send, shown, start,
+    Folder, can_send, on_screen, open_project, press, quit, scroll, send, shown, start,
     type_message, wait_until,
 };
 use gpui_kit::{AnyWindowHandle, Pixels, TestAppContext, px};
@@ -32,7 +32,7 @@ fn a_reopened_session_can_be_scrolled_back_through(
 ) {
     let folder = Folder::new("scrolled-back-later");
     let window = start(&folder, before);
-    open_folder(window, &folder, before);
+    open_project(window, &folder, before);
     ask("Reply 250 times", "Reply 250.", window, before);
     ask("Write 300 paragraphs", "Paragraph 300.", window, before);
     ask("Reply 30 times", "Reply 30.", window, before);
@@ -46,7 +46,7 @@ fn a_reopened_session_can_be_scrolled_back_through(
 fn new_text_does_not_take_away_what_someone_is_reading(cx: &mut TestAppContext) {
     let folder = Folder::new("reading");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     ask(
         &format!("Reply {ALMOST_TOO_MANY_TO_KEEP} times"),
         &format!("Reply {ALMOST_TOO_MANY_TO_KEEP}."),
@@ -76,7 +76,7 @@ fn new_text_does_not_take_away_what_someone_is_reading(cx: &mut TestAppContext) 
 fn new_text_does_not_move_someone_who_scrolled_up(cx: &mut TestAppContext) {
     let folder = Folder::new("scrolled");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     ask("Reply 100 times", "Reply 100.", window, cx);
     ask(
         "Build in the background",
@@ -107,7 +107,7 @@ fn ask_for_a_long_reply(
     cx: &mut TestAppContext,
 ) -> AnyWindowHandle {
     let window = start(folder, cx);
-    open_folder(window, folder, cx);
+    open_project(window, folder, cx);
     ask("Write 300 paragraphs", "Paragraph 300.", window, cx);
     let last = format!("Reply {replies_since}.");
     ask(&format!("Reply {replies_since} times"), &last, window, cx);

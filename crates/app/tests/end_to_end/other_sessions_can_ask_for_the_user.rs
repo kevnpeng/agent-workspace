@@ -1,5 +1,5 @@
 use crate::driver::{
-    Folder, click, click_session, has_button, open_folder, press, quit, send, sessions_shown,
+    Folder, click, click_session, has_button, open_project, press, quit, send, sessions_shown,
     shown, start, wait_for_sessions, wait_until_shown,
 };
 use gpui_kit::TestAppContext;
@@ -12,7 +12,7 @@ fn a_waiting_session_shows_even_when_the_list_is_hidden(
 ) {
     let folder = Folder::new("asking-while-hidden");
     let window = start(&folder, before);
-    open_folder(window, &folder, before);
+    open_project(window, &folder, before);
     send("Ask to run make", window, before);
     let listed = ["Sessions", "project", "Ask to run make", "approve"];
     wait_for_sessions(&listed, window, before);
@@ -44,7 +44,7 @@ async fn a_session_still_needs_a_review_after_reopening(
 ) {
     let folder = Folder::new("unseen");
     let window = start(&folder, before);
-    open_folder(window, &folder, before);
+    open_project(window, &folder, before);
     send("Say hello", window, before);
     wait_until_shown(&["Say hello", "Hello."], window, before).await;
     press("cmd-n", window, before);
@@ -76,7 +76,7 @@ async fn a_session_cut_off_by_a_crash_needs_a_review(
 ) {
     let folder = Folder::new("crashed");
     let window = start(&folder, before);
-    open_folder(window, &folder, before);
+    open_project(window, &folder, before);
     send("Ask to run make", window, before);
     press("cmd-n", window, before);
     send("Say hello", window, before);
@@ -101,7 +101,7 @@ async fn a_damaged_session_does_not_keep_the_others_closed(
 ) {
     let folder = Folder::new("damaged");
     let window = start(&folder, before);
-    open_folder(window, &folder, before);
+    open_project(window, &folder, before);
     send("Say hello 1", window, before);
     wait_until_shown(&["Say hello 1", "Hello."], window, before).await;
     press("cmd-n", window, before);

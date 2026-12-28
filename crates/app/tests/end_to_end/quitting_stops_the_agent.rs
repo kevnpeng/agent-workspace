@@ -1,5 +1,5 @@
 use crate::driver::{
-    Folder, is_running, open_folder, press, send, start, wait_until, wait_until_shown,
+    Folder, is_running, open_project, press, send, start, wait_until, wait_until_shown,
 };
 use gpui_kit::TestAppContext;
 use std::fs;
@@ -8,7 +8,7 @@ use std::fs;
 async fn quitting_stops_an_agent_in_the_middle_of_a_turn(cx: &mut TestAppContext) {
     let folder = Folder::new("quitting");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Keep working", window, cx);
     wait_until_shown(&["Keep working", "Working on it.", "Working"], window, cx).await;
     let agent = folder.last_agent();
@@ -30,7 +30,7 @@ async fn quitting_stops_an_agent_in_the_middle_of_a_turn(cx: &mut TestAppContext
 async fn quitting_stops_the_agents_of_every_session(cx: &mut TestAppContext) {
     let folder = Folder::new("quitting-all");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     let mut agents = Vec::new();
     for _ in 0..3 {
         press("cmd-n", window, cx);

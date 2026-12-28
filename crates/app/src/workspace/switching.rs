@@ -1,26 +1,60 @@
-use super::{LiveConversation, Loading, Showing, Workspace};
-use crate::conversation::Conversation;
-use agent_core::{Layout, LiveSession, SessionId, SessionSummary, StorageError};
+use super::{LiveConversation, Loading, Showing, Unsent, Workspace};
+use crate::{
+    conversation::Conversation,
+    message_box::{MessageBox, Submitted},
+    new_session::NewSession,
+};
+use agent_core::{Layout, LiveSession, Project, SessionId, SessionSummary, StorageError, Worktree};
 use gpui_kit::{AppContext, Context, Entity, Window};
 use session_model::{Activity, SavedSession};
-use std::{path::Path, sync::Arc};
 
 impl Workspace {
-    pub(super) fn start_session(
+    pub(super) fn show_new_session(
         &mut self,
-        folder: Arc<Path>,
+        project: Project,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let unstarted = self.find_live(cx, |conversation| !conversation.session().has_started());
-        let conversation = if let Some(conversation) = unstarted {
-            conversation.update(cx, |conversation, _| conversation.move_to(folder));
-            conversation
+        let session = if let Some(unsent) = &self.unsent {
+            let session = unsent.session.clone();
+            session.update(cx, |session, _| session.project = project);
+            session
         } else {
-            let storage = self.writer.read(cx).storage().clone();
-            let new = LiveSession::new(self.provider.clone(), storage, folder);
-            self.keep_live(new, window, cx)
+            let message = cx.new(|cx| MessageBox::new(self.provider.name(), window, cx));
+            let submitted = cx.subscribe_in(
+                &message,
+                window,
+                |workspace, _, Submitted(request), window, cx| {
+                    workspace.start_session(request, window, cx);
+                },
+            );
+            let writer = self.writer.clone();
+            let session = cx.new(|_| NewSession::new(project, message, writer));
+            self.unsent = Some(Unsent {
+                session: session.clone(),
+                _submitted: submitted,
+            });
+            session
         };
+        self.show(Showing::NewSession(session), window, cx);
+    }
+
+    fn start_session(&mut self, request: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(unsent) = self.unsent.take() else {
+            return;
+        };
+        let request = request.trim();
+        let project = unsent.session.read(cx).project.clone();
+        let worktree = Worktree::new(project, &self.worktrees, request);
+        let storage = self.writer.read(cx).storage().clone();
+        let (session, preparation) =
+            LiveSession::start(self.provider.clone(), storage, worktree, request.into());
+        let conversation = self.keep_live(session, window, cx);
+        conversation.update(cx, |conversation, cx| {
+            conversation.prepare(preparation, window, cx);
+        });
+        self.sessions
+            .update(conversation.read(cx).session().summary());
         self.show(Showing::Conversation(conversation), window, cx);
     }
 
@@ -118,25 +152,22 @@ impl Workspace {
     }
 
     fn conversation_changed(&mut self, conversation: Entity<Conversation>, cx: &mut Context<Self>) {
-        if let Some(summary) = conversation.read(cx).session().summary() {
-            let id = summary.id;
-            let row_before = self.sessions.row_of(id);
-            if self.sessions.update(summary) {
-                if self.shown_session(cx) == Some(id) && self.sessions.row_of(id) != row_before {
-                    self.reveal_shown_session(cx);
-                    self.remember_shown_session(cx);
-                }
-                cx.notify();
+        let summary = conversation.read(cx).session().summary();
+        let id = summary.id;
+        let row_before = self.sessions.row_of(id);
+        if self.sessions.update(summary) {
+            if self.shown_session(cx) == Some(id) && self.sessions.row_of(id) != row_before {
+                self.reveal_shown_session(cx);
             }
+            cx.notify();
         }
         self.drop_finished(cx);
     }
 
     fn remember_shown_session(&mut self, cx: &mut Context<Self>) {
-        let shown = self.shown_session(cx);
-        if let Some(listed) = shown.and_then(|id| self.sessions.find(id)) {
+        if let Some(shown) = self.shown_session(cx) {
             let layout = Layout {
-                open_session: Some(listed.id),
+                open_session: Some(shown),
                 ..self.layout
             };
             self.change_layout(layout, cx);

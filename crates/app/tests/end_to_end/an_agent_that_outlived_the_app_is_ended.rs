@@ -1,5 +1,5 @@
 use crate::driver::{
-    Folder, RESTS_AFTER, click_session, everything_shown_while_opening, is_running, open_folder,
+    Folder, RESTS_AFTER, click_session, everything_shown_while_opening, is_running, open_project,
     press, quit, send, shown, start, wait_for_sessions, wait_until,
 };
 use gpui_kit::{AnyWindowHandle, TestAppContext};
@@ -85,7 +85,7 @@ async fn it_is_ended_even_if_its_session_was_left_and_opened_again(
 ) {
     let folder = Folder::new("left-lingering");
     let window = start(&folder, before);
-    open_folder(window, &folder, before);
+    open_project(window, &folder, before);
     let request = "Finish but linger when told";
     send(request, window, before);
     press("cmd-n", window, before);
@@ -151,7 +151,7 @@ async fn the_window_says_so_while_it_is_being_stopped(
 
 fn leave_working(request: &str, folder: &Folder, cx: &mut TestAppContext) -> String {
     let window = start(folder, cx);
-    open_folder(window, folder, cx);
+    open_project(window, folder, cx);
     send(request, window, cx);
     wait_until("the agent never got to work", || {
         is_shown("Working on it.", window, cx) && folder.path().join("working").exists()

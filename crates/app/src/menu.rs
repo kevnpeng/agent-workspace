@@ -5,7 +5,7 @@ actions!(
     [
         NewSession,
         NextSession,
-        OpenFolder,
+        OpenProject,
         PreviousSession,
         Quit,
         StopTurn,
@@ -17,7 +17,7 @@ pub fn install(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.bind_keys([
         KeyBinding::new("cmd-n", NewSession, None),
-        KeyBinding::new("cmd-o", OpenFolder, None),
+        KeyBinding::new("cmd-o", OpenProject, None),
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("escape", StopTurn, None),
         KeyBinding::new("ctrl-tab", NextSession, None),
@@ -28,7 +28,7 @@ pub fn install(cx: &mut App) {
         Menu::new("Marimba").items([MenuItem::action("Quit Marimba", Quit)]),
         Menu::new("File").items([
             MenuItem::action("New Session", NewSession),
-            MenuItem::action("Open Folder…", OpenFolder),
+            MenuItem::action("Open Project…", OpenProject),
         ]),
         Menu::new("View").items([MenuItem::action("Show or Hide Sessions", ToggleSessions)]),
         Menu::new("Session").items([

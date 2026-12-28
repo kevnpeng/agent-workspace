@@ -1,4 +1,4 @@
-use crate::driver::{Folder, open_folder, send, start, wait_until_shown};
+use crate::driver::{Folder, open_project, send, start, wait_until_shown};
 use gpui_kit::TestAppContext;
 use std::fs;
 
@@ -6,7 +6,7 @@ use std::fs;
 async fn each_step_shows_its_target_and_result(cx: &mut TestAppContext) {
     let folder = Folder::new("steps");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
 
     send("Use tools", window, cx);
     let finished = [
@@ -32,7 +32,7 @@ async fn each_step_shows_its_target_and_result(cx: &mut TestAppContext) {
 async fn a_redirected_write_names_the_file_that_changed(cx: &mut TestAppContext) {
     let folder = Folder::new("redirected");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
 
     send("Write asked.md", window, cx);
     let created = ["Write asked.md", "Created", "redirected.md", "+1"];

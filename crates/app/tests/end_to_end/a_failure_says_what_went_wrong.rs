@@ -1,5 +1,5 @@
 use crate::driver::{
-    Folder, open_folder, press, send, shown, start, start_with, type_message, unsent_message,
+    Folder, open_project, press, send, shown, start, start_with, type_message, unsent_message,
     wait_until, wait_until_shown,
 };
 use gpui_kit::TestAppContext;
@@ -15,7 +15,7 @@ const CRASHED: [&str; 3] = [
 async fn a_failed_turn_can_be_followed_by_another(cx: &mut TestAppContext) {
     let folder = Folder::new("failed");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
 
     send("Fail", window, cx);
     let failed = ["Fail", "Failed", "The model is busy."];
@@ -34,7 +34,7 @@ async fn a_failed_turn_can_be_followed_by_another(cx: &mut TestAppContext) {
 async fn a_session_carries_on_after_a_crash(cx: &mut TestAppContext) {
     let folder = Folder::new("crashed");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
 
     send("Crash", window, cx);
     wait_until_shown(&CRASHED, window, cx).await;
@@ -49,7 +49,7 @@ async fn a_session_carries_on_after_a_crash(cx: &mut TestAppContext) {
 async fn a_session_the_agent_lost_goes_on_without_its_memory(cx: &mut TestAppContext) {
     let folder = Folder::new("lost");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Crash", window, cx);
     wait_until_shown(&CRASHED, window, cx).await;
     let agent = folder.last_agent();
@@ -74,7 +74,7 @@ async fn a_session_the_agent_lost_goes_on_without_its_memory(cx: &mut TestAppCon
 fn a_message_that_comes_back_does_not_replace_a_newer_one(cx: &mut TestAppContext) {
     let folder = Folder::new("came-back");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Take a while", window, cx);
     type_message("Say hello", window, cx);
     let process_id = folder.path().join("process-id");
@@ -97,7 +97,7 @@ fn a_message_that_comes_back_does_not_replace_a_newer_one(cx: &mut TestAppContex
 async fn the_last_replies_show_before_the_agent_exits(cx: &mut TestAppContext) {
     let folder = Folder::new("exiting");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
 
     send("Stop answering", window, cx);
     let silent = folder.path().join("silent");
@@ -118,7 +118,7 @@ async fn the_last_replies_show_before_the_agent_exits(cx: &mut TestAppContext) {
 async fn an_old_warning_is_not_blamed_for_a_kill(cx: &mut TestAppContext) {
     let folder = Folder::new("killed");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
 
     send("Get killed", window, cx);
     let reason = "Claude Code stopped unexpectedly (signal: 9 (SIGKILL)). Its last warning or error was: Ignoring 1 permissions.allow entry from .claude/settings.json";
@@ -129,7 +129,7 @@ async fn an_old_warning_is_not_blamed_for_a_kill(cx: &mut TestAppContext) {
 async fn a_message_a_hook_blocks_says_why(cx: &mut TestAppContext) {
     let folder = Folder::new("blocked");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
 
     send("Skip the ticket", window, cx);
     let blocked = [
@@ -152,7 +152,7 @@ async fn a_message_a_hook_blocks_says_why(cx: &mut TestAppContext) {
 async fn a_missing_agent_says_how_to_get_it(cx: &mut TestAppContext) {
     let folder = Folder::new("missing");
     let window = start_with(folder.path().join("not-installed"), None, &folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
 
     send("Say hello", window, cx);
     let advice = "Marimba couldn't find Claude Code. Install it, and check that `claude` runs in a terminal.";
@@ -161,15 +161,15 @@ async fn a_missing_agent_says_how_to_get_it(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-async fn a_folder_that_was_deleted_is_named(cx: &mut TestAppContext) {
+async fn a_project_that_was_deleted_is_named(cx: &mut TestAppContext) {
     let folder = Folder::new("deleted");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
-    fs::remove_dir(folder.path()).expect("the folder is empty");
+    open_project(window, &folder, cx);
+    fs::remove_dir_all(folder.path()).expect("the project is ours");
 
     send("Say hello", window, cx);
     let reason = format!(
-        "The folder {} isn't there any more.",
+        "Marimba couldn't set up a worktree for this session. The folder {} isn't there any more.",
         folder.path().display()
     );
     wait_until_shown(&["Say hello", "Failed", &reason], window, cx).await;
