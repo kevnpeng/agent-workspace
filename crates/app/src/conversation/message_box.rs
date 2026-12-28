@@ -3,8 +3,8 @@ use crate::{
     theme::{self, TypographyExt},
 };
 use gpui_kit::{
-    AppContext, Context, Div, Entity, InteractiveElement, IntoElement, ParentElement, Role,
-    SharedString, Styled, Window,
+    AppContext, Context, Div, Entity, IntoElement, ParentElement, Role, SharedString, Styled,
+    Window,
     base::{
         Button, Textarea,
         input::{InputAccessibility, TextareaState},
@@ -73,15 +73,7 @@ pub fn stop_button() -> Button {
 }
 
 fn icon(id: &'static str, label: &'static str, symbol: &'static str) -> Button {
-    Button::new(id)
-        .accessibility_label(label)
-        .flex()
-        .items_center()
-        .justify_center()
-        .size(button::HEIGHT)
-        .rounded(theme::ROUNDED_SM)
+    button::icon(id, label)
         .bg(theme::SURFACE_SELECTED)
-        .hover(|style| style.bg(theme::BORDER))
-        .focus_visible(|style| style.border_1().border_color(theme::ON_SURFACE))
         .child(symbol)
 }

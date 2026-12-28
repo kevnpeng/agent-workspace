@@ -1,5 +1,5 @@
 use crate::driver::{
-    Folder, open_folder, scroll, send, shown, start, wait_until, wait_until_shown,
+    Folder, open_folder, quit, scroll, send, shown, start, wait_until, wait_until_shown,
 };
 use gpui_kit::{AnyWindowHandle, Pixels, TestAppContext, px};
 use std::fs;
@@ -23,7 +23,7 @@ async fn a_session_goes_on_after_reopening(
     send("Say hello", window, before);
     wait_for_the_end_of("Hello.", window, before);
     let conversation = shown(window, before);
-    before.quit();
+    quit(before);
 
     let window = start(&folder, after);
     assert_eq!(shown(window, after), conversation);
@@ -51,7 +51,7 @@ async fn results_that_never_came_are_still_unknown(
     let conversation = shown(window, before);
     assert!(conversation.contains(&"result unknown".into()));
     assert!(conversation.contains(&"2 unknown".into()));
-    before.quit();
+    quit(before);
 
     let window = start(&folder, after);
     assert_eq!(shown(window, after), conversation);
@@ -68,7 +68,7 @@ async fn a_turn_cut_off_by_quitting_says_it_was_stopped(
     send("Start writing", window, before);
     let writing = ["Start writing", "Once upon", "Working"];
     wait_until_shown(&writing, window, before).await;
-    before.quit();
+    quit(before);
 
     let window = start(&folder, after);
     let stopped = ["Start writing", "Once upon", "Stopped"];
@@ -139,7 +139,7 @@ fn a_long_session_loads_as_it_is_scrolled(before: &mut TestAppContext, after: &m
     send("Reply 1000 times", window, before);
     wait_for_the_end_of("Reply 1000.", window, before);
     assert_every_reply_is_there(window, before);
-    before.quit();
+    quit(before);
 
     let window = start(&folder, after);
     assert_eq!(shown(window, after).last(), Some(&"Reply 1000.".into()));
@@ -165,7 +165,8 @@ fn wait_for_the_end_of(answer: &str, window: AnyWindowHandle, cx: &mut TestAppCo
     wait_until("the turn never ended", || {
         cx.run_until_parked();
         let shown = shown(window, cx);
-        shown.contains(&answer.into()) && !shown.contains(&"Working".into())
+        let is_going = ["Working", "waiting"].map(|state| shown.contains(&state.into()));
+        shown.contains(&answer.into()) && is_going == [false, false]
     });
 }
 

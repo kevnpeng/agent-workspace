@@ -1,6 +1,7 @@
 use super::Conversation;
+use crate::storage_writer::StorageWriter;
 use agent_core::StorageError;
-use gpui_kit::{AppContext, Context};
+use gpui_kit::{App, AppContext, Context};
 use session_model::Entry;
 use std::{future::Future, sync::Arc};
 
@@ -16,22 +17,7 @@ pub enum OlderEntries {
 impl Conversation {
     pub(super) fn save(&mut self, cx: &mut Context<Self>) {
         self.hand_over_changes();
-        if !self.is_writing && !self.storage.has_written(self.id) {
-            self.write(cx);
-        }
-    }
-
-    fn write(&mut self, cx: &mut Context<Self>) {
-        self.is_writing = true;
-        let storage = self.storage.clone();
-        let written = cx.background_spawn(async move { storage.write() });
-        cx.spawn(async move |conversation, cx| {
-            let written = written.await;
-            conversation
-                .update(cx, |conversation, cx| conversation.saved(written, cx))
-                .ok();
-        })
-        .detach();
+        self.writer.update(cx, StorageWriter::write_changes);
     }
 
     pub(super) fn close(&mut self, cx: &mut Context<Self>) -> impl Future<Output = ()> + use<> {
@@ -50,18 +36,12 @@ impl Conversation {
         }
     }
 
-    pub fn could_not_restore(&mut self, error: &StorageError, cx: &mut Context<Self>) {
-        self.storage_problem =
-            Some(format!("Marimba couldn't open your last session: {error}.").into());
-        cx.notify();
-    }
-
-    pub(super) fn problems(&self) -> impl Iterator<Item = &Arc<str>> {
+    pub(super) fn problems<'a>(&'a self, cx: &'a App) -> impl Iterator<Item = &'a Arc<str>> {
         let unreadable = match &self.older {
             OlderEntries::Unreadable(problem) => Some(problem),
             OlderEntries::NotLoading | OlderEntries::Loading => None,
         };
-        unreadable.into_iter().chain(&self.storage_problem)
+        unreadable.into_iter().chain(self.writer.read(cx).problem())
     }
 
     pub(super) fn load_older(&mut self, cx: &mut Context<Self>) {
@@ -99,28 +79,22 @@ impl Conversation {
     }
 
     fn hand_over_changes(&mut self) {
+        let Some(started) = &self.started else {
+            return;
+        };
         if let Some(unsaved) = self.session.take_unsaved() {
-            self.storage.change_session(self.id, &self.folder, unsaved);
+            self.storage.change_session(
+                self.id,
+                self.folder.clone(),
+                started.last_message,
+                unsaved,
+            );
         }
     }
 
-    fn saved(&mut self, written: Result<(), StorageError>, cx: &mut Context<Self>) {
-        self.is_writing = false;
-        if written.is_ok() && !self.storage.has_written(self.id) {
-            self.write(cx);
-        }
-        let problem = written.err().map(|error| {
-            format!("Marimba couldn't save this session: {error}. It will try again with the next change.").into()
-        });
-        if self.storage_problem != problem {
-            self.storage_problem = problem;
-            cx.notify();
-        }
-        self.forget_old_entries(cx);
-    }
-
-    fn forget_old_entries(&mut self, cx: &mut Context<Self>) {
-        if self.rows.is_following_tail()
+    pub(super) fn forget_old_entries(&mut self, cx: &mut Context<Self>) {
+        let is_being_read = self.is_on_screen && !self.rows.is_following_tail();
+        if !is_being_read
             && matches!(self.older, OlderEntries::NotLoading)
             && self.session.entries().len() > MOST_IN_MEMORY
             && self.storage.has_written(self.id)

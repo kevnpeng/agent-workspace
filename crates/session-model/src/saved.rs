@@ -1,10 +1,10 @@
-use crate::entry::Entry;
+use crate::{activity::SavedActivity, entry::Entry};
 use alloc::{collections::BTreeMap, sync::Arc, vec::Vec};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Progress {
     pub resume_from: Option<Arc<str>>,
-    pub is_working: bool,
+    pub activity: SavedActivity,
     pub agent: Option<AgentProcess>,
 }
 

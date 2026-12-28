@@ -33,6 +33,19 @@ pub fn quiet(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button
         .focus_visible(|style| style.border_1().border_color(theme::ON_SURFACE))
 }
 
+pub fn icon(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
+    Button::new(id)
+        .accessibility_label(label)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(HEIGHT)
+        .rounded(theme::ROUNDED_SM)
+        .hover(|style| style.bg(theme::BORDER))
+        .focus_visible(|style| style.border_1().border_color(theme::ON_SURFACE))
+}
+
 pub fn first_click(
     handle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {

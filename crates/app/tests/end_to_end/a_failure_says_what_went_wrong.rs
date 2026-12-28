@@ -52,7 +52,7 @@ async fn a_session_the_agent_lost_goes_on_without_its_memory(cx: &mut TestAppCon
     open_folder(window, &folder, cx);
     send("Crash", window, cx);
     wait_until_shown(&CRASHED, window, cx).await;
-    let agent = fs::read_to_string(folder.path().join("process-id")).expect("the agent started");
+    let agent = folder.last_agent();
     fs::remove_file(folder.path().join(format!("claude-{agent}"))).expect("it kept the session");
 
     send("Repeat what I said", window, cx);

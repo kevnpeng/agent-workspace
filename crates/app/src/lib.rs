@@ -1,7 +1,10 @@
 mod button;
 mod conversation;
-mod folder_screen;
 mod menu;
+mod message_screen;
+mod session_list;
+mod startup;
+mod storage_writer;
 mod theme;
 mod title_bar;
 mod workspace;
@@ -15,5 +18,5 @@ pub fn start(cx: &mut App, provider: Provider, sessions: PathBuf, folder: Option
     cx.set_window_appearance(Some(WindowAppearance::Dark));
     theme::install(cx);
     menu::install(cx);
-    workspace::open(cx, provider, sessions, folder);
+    startup::open(cx, provider, sessions, folder);
 }

@@ -1,11 +1,22 @@
-use crate::theme::{self, TypographyExt};
+use crate::{
+    button,
+    menu::ToggleSessions,
+    theme::{self, TypographyExt},
+};
 use gpui_kit::{
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, SharedString, Styled,
-    TitlebarOptions, WindowOptions, div, point, px,
+    Div, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, SharedString, Size,
+    Stateful, Styled, TitlebarOptions, WindowOptions, base::TestTextExt, div, point,
+    prelude::FluentBuilder, px, size,
 };
 
 const HEIGHT: Pixels = px(46.);
 const WINDOW_BUTTONS_WIDTH: Pixels = px(86.);
+const SMALLEST_WINDOW: Size<Pixels> = size(px(640.), px(400.));
+const FOLDER_WIDTH: Pixels = px(240.);
+const PICTURE_WIDTH: Pixels = px(15.);
+const PICTURE_HEIGHT: Pixels = px(13.);
+const PICTURE_CORNER: Pixels = px(2.);
+const DOT: Pixels = px(7.);
 
 pub fn window_options() -> WindowOptions {
     WindowOptions {
@@ -15,24 +26,25 @@ pub fn window_options() -> WindowOptions {
             traffic_light_position: Some(point(theme::SPACING_MD, theme::SPACING_MD)),
         }),
         app_owns_titlebar_drag: true,
+        window_min_size: Some(SMALLEST_WINDOW),
         show: !cfg!(feature = "driver"),
         ..WindowOptions::default()
     }
 }
 
-pub fn title_bar(title: Option<SharedString>) -> impl IntoElement {
+pub fn title_bar() -> Stateful<Div> {
     div()
+        .id("title-bar")
         .flex()
         .flex_none()
         .items_center()
+        .gap(theme::SPACING_MD)
         .h(HEIGHT)
         .w_full()
         .pl(WINDOW_BUTTONS_WIDTH)
         .pr(theme::SPACING_MD)
         .border_b_1()
         .border_color(theme::LINE)
-        .typography(theme::UI_STRONG)
-        .text_color(theme::ON_SURFACE)
         .on_mouse_down(MouseButton::Left, |click, window, _| {
             if click.click_count == 2 {
                 window.titlebar_double_click();
@@ -40,5 +52,66 @@ pub fn title_bar(title: Option<SharedString>) -> impl IntoElement {
                 window.start_window_move();
             }
         })
-        .children(title.map(|title| div().truncate().child(title)))
+}
+
+pub fn title(name: SharedString, folder: SharedString) -> Div {
+    div()
+        .flex()
+        .min_w_0()
+        .gap_3()
+        .child(
+            div()
+                .truncate()
+                .typography(theme::UI_STRONG)
+                .text_color(theme::ON_SURFACE)
+                .child(name.clone())
+                .test_text(name),
+        )
+        .child(
+            div()
+                .flex_none()
+                .max_w(FOLDER_WIDTH)
+                .truncate()
+                .typography(theme::UI)
+                .text_color(theme::ON_SURFACE_MUTED)
+                .child(folder.clone())
+                .test_text(folder),
+        )
+}
+
+pub fn sessions_button(is_open: bool, needs_user: bool) -> impl IntoElement {
+    let label = match (is_open, needs_user) {
+        (true, _) => "Hide sessions",
+        (false, false) => "Show sessions",
+        (false, true) => "Show sessions, waiting for you",
+    };
+    let picture = div()
+        .w(PICTURE_WIDTH)
+        .h(PICTURE_HEIGHT)
+        .rounded(PICTURE_CORNER)
+        .border_1()
+        .border_color(theme::ON_SURFACE_SECONDARY)
+        .child(
+            div()
+                .h_full()
+                .w(PICTURE_WIDTH / 3.)
+                .border_r_1()
+                .border_color(theme::ON_SURFACE_SECONDARY),
+        );
+    let dot = div()
+        .absolute()
+        .top_1()
+        .right_1()
+        .size(DOT)
+        .rounded_full()
+        .bg(theme::PRIMARY);
+    let button = button::icon("sessions", label)
+        .relative()
+        .when(is_open, |button| button.bg(theme::SURFACE_SELECTED))
+        .child(picture)
+        .when(needs_user, |button| button.child(dot))
+        .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleSessions), cx));
+    div()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(button)
 }

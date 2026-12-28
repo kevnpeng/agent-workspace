@@ -1,6 +1,6 @@
 use std::{
     process::{Child, Command, ExitStatus},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -10,12 +10,12 @@ fn a_process_that_started_at_another_time_is_left_alone() {
     let mut process = wait_a_minute();
     let started = platform::started_at(process.id()).expect("it is running");
 
-    platform::end(process.id(), started - 1, PATIENCE).expect("the earlier process is gone");
+    end(process.id(), started - 1);
     assert_eq!(status(&mut process), None);
 
-    platform::end(process.id(), started, PATIENCE).expect("it ends");
+    end(process.id(), started);
     assert!(status(&mut process).is_some_and(|status| !status.success()));
-    platform::end(process.id(), started, PATIENCE).expect("it has already ended");
+    end(process.id(), started);
 }
 
 #[test]
@@ -32,6 +32,11 @@ fn processes_started_one_after_the_other_can_be_told_apart() {
         process.wait().expect("it ends");
         assert_eq!(platform::started_at(process.id()), None);
     }
+}
+
+fn end(process_id: u32, started: u64) {
+    platform::ask_to_end(process_id, started);
+    platform::wait_for_end(process_id, started, Instant::now() + PATIENCE).expect("it is gone");
 }
 
 fn wait_a_minute() -> Child {

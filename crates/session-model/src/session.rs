@@ -1,4 +1,5 @@
 use crate::{
+    activity::{Activity, SavedActivity},
     approval::{Answer, Approval, Grant},
     entry::{Entry, Look},
     event::{Event, Outcome, StartedBy},
@@ -21,6 +22,7 @@ pub struct Session {
     resume_from: Option<Arc<str>>,
     agent: Option<AgentProcess>,
     status: Status,
+    needs_review: bool,
     saved_progress: Progress,
 }
 
@@ -54,11 +56,12 @@ impl Session {
             approvals: Vec::new(),
             allowed: Vec::new(),
             resume_from: saved.progress.resume_from.clone(),
-            agent: None,
+            agent: saved.progress.agent,
             status: Status::Ready,
+            needs_review: saved.progress.activity.once_reopened().needs_user(),
             saved_progress: saved.progress,
         };
-        if session.saved_progress.is_working {
+        if session.saved_progress.activity == SavedActivity::Working {
             session.history.push(Entry::CutOff);
         }
         session
@@ -153,6 +156,10 @@ impl Session {
         }
     }
 
+    pub fn mark_reviewed(&mut self) {
+        self.needs_review = false;
+    }
+
     pub fn take_undelivered(&mut self) -> Option<Arc<str>> {
         if self.is_in_a_turn() {
             None
@@ -165,7 +172,7 @@ impl Session {
         let entries = self.history.take_unsaved();
         let progress = Progress {
             resume_from: self.resume_from.clone(),
-            is_working: !self.is_idle(),
+            activity: self.activity_to_save(),
             agent: self.agent,
         };
         if entries.is_empty() && progress == self.saved_progress {
@@ -185,6 +192,18 @@ impl Session {
         let forgotten = self.history.forget_before(first_kept.min(first_open));
         self.steps.forget_missed_before(self.first_loaded());
         forgotten
+    }
+
+    pub fn activity(&self) -> Activity {
+        if !self.approvals.is_empty() {
+            Activity::NeedsApproval
+        } else if self.needs_review && !self.is_in_a_turn() {
+            Activity::NeedsReview
+        } else if self.is_idle() {
+            Activity::Quiet
+        } else {
+            Activity::Working
+        }
     }
 
     pub fn is_idle(&self) -> bool {
@@ -219,6 +238,16 @@ impl Session {
 
     pub fn entries(&self) -> &[Entry] {
         self.history.loaded()
+    }
+
+    fn activity_to_save(&self) -> SavedActivity {
+        if !self.is_idle() {
+            SavedActivity::Working
+        } else if self.needs_review {
+            SavedActivity::NeedsReview
+        } else {
+            SavedActivity::Quiet
+        }
     }
 
     fn ask(&mut self, request: Arc<str>) {
@@ -297,6 +326,7 @@ impl Session {
         if !still_unanswered {
             self.status = Status::Ready;
         }
+        self.needs_review = true;
         first_changed.min(first_ended)
     }
 
@@ -310,6 +340,7 @@ impl Session {
     }
 
     fn stop_everything(&mut self) -> usize {
+        self.needs_review |= !self.is_idle();
         let settled = self.history.settle();
         let first_ended = self.end_steps(&self.steps.ids(), &StepResult::Stopped);
         self.steps = OpenSteps::default();

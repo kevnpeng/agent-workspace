@@ -1,10 +1,10 @@
 use crate::driver::{
-    Folder, click_text, is_running, open_folder, send, shown, start, wait_until, wait_until_shown,
+    Folder, RESTS_AFTER, click_text, is_running, open_folder, send, shown, start, wait_until,
+    wait_until_shown,
 };
 use gpui_kit::TestAppContext;
 use std::{fs, time::Duration};
 
-const RESTS_AFTER: Duration = Duration::from_secs(2 * 60);
 const ALMOST_RESTING: Duration = Duration::from_secs(2 * 60 - 1);
 const HOUR: Duration = Duration::from_secs(60 * 60);
 const GREETED: [&str; 2] = ["Say hello", "Hello."];
@@ -29,7 +29,7 @@ async fn an_idle_agent_is_stopped_and_the_next_message_goes_on(cx: &mut TestAppC
     open_folder(window, &folder, cx);
     send("Say hello", window, cx);
     wait_until_shown(&GREETED, window, cx).await;
-    let agent = agent(&folder);
+    let agent = folder.last_agent();
 
     cx.executor().advance_clock(ALMOST_RESTING);
     assert!(is_running(&agent));
@@ -71,7 +71,7 @@ async fn a_message_puts_off_the_rest(cx: &mut TestAppContext) {
     open_folder(window, &folder, cx);
     send("Say hello", window, cx);
     wait_until_shown(&GREETED, window, cx).await;
-    let agent = agent(&folder);
+    let agent = folder.last_agent();
     cx.executor().advance_clock(ALMOST_RESTING);
     send("Take a while", window, cx);
     cx.executor().advance_clock(HOUR);
@@ -99,7 +99,7 @@ async fn an_agent_rests_only_once_its_background_work_is_done(cx: &mut TestAppCo
     let folder = assert_left_running("Watch for changes", &watching, cx).await;
 
     fs::write(folder.path().join("finish-watching"), "").expect("the folder is writable");
-    let agent = agent(&folder);
+    let agent = folder.last_agent();
     wait_until("the idle agent kept running", || {
         cx.run_until_parked();
         cx.executor().advance_clock(RESTS_AFTER);
@@ -135,16 +135,12 @@ async fn assert_left_running(request: &str, expected: &[&str], cx: &mut TestAppC
     send(request, window, cx);
     wait_until_shown(expected, window, cx).await;
     cx.executor().advance_clock(HOUR);
-    assert!(is_running(&agent(&folder)));
+    assert!(is_running(&folder.last_agent()));
     folder
 }
 
 fn rest(folder: &Folder, cx: &mut TestAppContext) {
-    let agent = agent(folder);
+    let agent = folder.last_agent();
     cx.executor().advance_clock(RESTS_AFTER);
     wait_until("the idle agent kept running", || !is_running(&agent));
-}
-
-fn agent(folder: &Folder) -> String {
-    fs::read_to_string(folder.path().join("process-id")).expect("the agent started")
 }

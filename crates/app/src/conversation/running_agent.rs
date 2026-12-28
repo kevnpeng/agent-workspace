@@ -19,7 +19,7 @@ impl Conversation {
         cx: &mut Context<Self>,
     ) -> RunningAgent {
         let launch = Launch {
-            folder: self.folder.clone(),
+            folder: self.folder.to_path_buf(),
             resume_from: self.session.resume_from().cloned(),
             allowed: self.session.allowed().to_vec(),
         };
@@ -55,7 +55,12 @@ impl Conversation {
             cx.spawn(async move |conversation, cx| {
                 cx.background_executor().timer(RESTS_AFTER).await;
                 conversation
-                    .update(cx, |conversation, _| conversation.agent = None)
+                    .update(cx, |conversation, cx| {
+                        conversation.agent = None;
+                        if conversation.can_be_dropped(cx) {
+                            cx.notify();
+                        }
+                    })
                     .ok();
             })
         });

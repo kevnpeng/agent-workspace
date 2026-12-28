@@ -1,3 +1,3 @@
 mod storage;
 
-pub use storage::{LastSession, Opening, SessionId, Storage, StorageError};
+pub use storage::{Layout, Opening, SessionId, SessionSummary, Storage, StorageError};

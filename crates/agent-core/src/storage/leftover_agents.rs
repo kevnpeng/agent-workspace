@@ -1,7 +1,10 @@
 use super::{Storage, StorageError, database};
 use rusqlite::Connection;
 use session_model::AgentProcess;
-use std::{path::Path, time::Duration};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 
 const TIME_TO_CLEAN_UP: Duration = Duration::from_secs(10);
 
@@ -24,9 +27,7 @@ impl Opening {
     }
 
     pub fn end_leftover_agents(self) -> Result<Storage, StorageError> {
-        self.leftover_agents
-            .iter()
-            .try_for_each(|agent| end(agent, TIME_TO_CLEAN_UP))?;
+        end(&self.leftover_agents, TIME_TO_CLEAN_UP)?;
         Ok(self.storage)
     }
 }
@@ -45,16 +46,24 @@ fn still_running(connection: &Connection) -> Result<Vec<AgentProcess>, StorageEr
     let mut running = Vec::new();
     for agent in last_agents {
         let agent = agent?;
-        if platform::started_at(agent.id) == Some(agent.started_at) {
+        if platform::is_running(agent.id, agent.started_at) {
             running.push(agent);
         }
     }
     Ok(running)
 }
 
-fn end(agent: &AgentProcess, patience: Duration) -> Result<(), StorageError> {
-    platform::end(agent.id, agent.started_at, patience).map_err(|_| StorageError::InUseByAgent {
-        process_id: agent.id,
+fn end(agents: &[AgentProcess], patience: Duration) -> Result<(), StorageError> {
+    for agent in agents {
+        platform::ask_to_end(agent.id, agent.started_at);
+    }
+    let deadline = Instant::now() + patience;
+    agents.iter().try_for_each(|agent| {
+        platform::wait_for_end(agent.id, agent.started_at, deadline).map_err(|_| {
+            StorageError::InUseByAgent {
+                process_id: agent.id,
+            }
+        })
     })
 }
 
@@ -84,7 +93,7 @@ mod tests {
         let id = process.id();
         let started_at = platform::started_at(id).expect("it is running");
 
-        let ended = end(&AgentProcess { id, started_at }, TOO_SHORT);
+        let ended = end(&[AgentProcess { id, started_at }], TOO_SHORT);
         let is_running = process.try_wait().expect("it is our process").is_none();
         process.kill().expect("it is our process");
         process.wait().expect("it ends");

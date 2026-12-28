@@ -76,6 +76,10 @@ fn field<'a>(name: &str, line: &'a str) -> &'a str {
 }
 
 fn answer(id: &str, request: &str, session: &Session) {
+    if let Some(request) = request.strip_suffix(" when told") {
+        wait_to_be_told("told");
+        return answer(id, request, session);
+    }
     match request.split(' ').collect::<Vec<_>>()[..] {
         ["Say", "hello", ..] | ["Take", "a", "while"] => {
             reply("Hello.");
