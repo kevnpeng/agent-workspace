@@ -65,6 +65,7 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 
 Start the description with one or two sentences on what the pull request does. Then use these sections, in this order:
 
+- `## Why`: the problem this solves or the need it meets, and why now if that isn't obvious.
 - `## What changed`: what's different for the user or the codebase.
 - `## Screenshots`: every visible change, with before and after for an existing screen, or "Nothing visible changed". This repo is public, so keep private projects and conversations out.
 - `## Limits`: what doesn't work yet, risks, and any steps needed to merge. Leave it out if there are none.

@@ -22,8 +22,8 @@ jobs:
           import sys
 
           WORD_LIMIT = 200
-          REQUIRED = ["What changed", "Screenshots", "Testing"]
-          WITH_LIMITS = ["What changed", "Screenshots", "Limits", "Testing"]
+          REQUIRED = ["Why", "What changed", "Screenshots", "Testing"]
+          WITH_LIMITS = ["Why", "What changed", "Screenshots", "Limits", "Testing"]
 
           text = re.sub(r"<!--.*?-->", "", os.environ["DESCRIPTION"], flags=re.DOTALL)
           without_images = re.sub(r"!\[[^\]]*\]\([^)]*\)|<img\b[^>]*>", "", text)
@@ -35,7 +35,7 @@ jobs:
           if words > WORD_LIMIT:
               problems.append(f"The description is {words} words. The limit is {WORD_LIMIT}.")
           if headings not in (REQUIRED, WITH_LIMITS):
-              problems.append("Use these sections in this order: What changed, Screenshots, Limits (optional), Testing. Start each heading with '##'.")
+              problems.append("Use these sections in this order: Why, What changed, Screenshots, Limits (optional), Testing. Start each heading with '##'.")
           if not all(map(str.strip, contents)):
               problems.append("Every section needs text or an image.")
 
