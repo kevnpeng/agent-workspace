@@ -1,16 +1,22 @@
 mod older_entries;
+mod preparation;
 
-use crate::storage::{SessionId, SessionSummary, Storage};
+use crate::{
+    git::{GitError, Stop, Worktree},
+    storage::{SessionId, SessionSummary, Storage},
+};
 use older_entries::OlderEntries;
 use providers::{Agent, Events, Launch, Provider};
-use session_model::{Answer, Event, SavedSession, Session};
+use session_model::{Answer, Event, Outcome, SavedSession, Session, StartedBy};
 use std::{
     future::Future,
-    path::Path,
+    mem,
     rc::Rc,
     sync::Arc,
     time::{Duration, SystemTime},
 };
+
+pub use preparation::{Preparation, Prepared};
 
 const RESTS_AFTER: Duration = Duration::from_secs(2 * 60);
 
@@ -18,41 +24,60 @@ pub struct LiveSession {
     provider: Rc<Provider>,
     storage: Storage,
     id: SessionId,
-    folder: Arc<Path>,
-    started: Option<Started>,
+    worktree: Worktree,
+    title: Arc<str>,
+    last_message: SystemTime,
     state: Session,
-    agent: Option<Agent>,
+    worker: Worker,
     older: OlderEntries,
+    notices: Vec<Arc<str>>,
+}
+
+enum Worker {
+    Resting,
+    Preparing { request: Arc<str>, stop: Stop },
+    Agent(Agent),
 }
 
 pub enum Sent {
     ToTheRunningAgent,
     ToANewAgent(Events),
+    OncePrepared(Preparation),
+}
+
+pub enum Began {
+    Working(Events),
+    Nothing(Changed),
 }
 
 pub struct Changed {
+    pub entries_before: usize,
     pub first_entry: usize,
     pub new_entries: usize,
     pub undelivered: Option<Arc<str>>,
 }
 
-struct Started {
-    title: Arc<str>,
-    last_message: SystemTime,
-}
-
 impl LiveSession {
-    pub fn new(provider: Rc<Provider>, storage: Storage, folder: Arc<Path>) -> Self {
-        Self {
+    pub fn start(
+        provider: Rc<Provider>,
+        storage: Storage,
+        worktree: Worktree,
+        request: Arc<str>,
+    ) -> (Self, Preparation) {
+        let mut session = Self {
             id: storage.new_session(),
             provider,
             storage,
-            folder,
-            started: None,
-            state: Session::default(),
-            agent: None,
+            worktree,
+            title: SessionSummary::title_for(&request),
+            last_message: SystemTime::now(),
+            state: Session::start(request.clone()),
+            worker: Worker::Resting,
             older: OlderEntries::NotLoading,
-        }
+            notices: Vec::new(),
+        };
+        let preparation = session.prepare(request);
+        (session, preparation)
     }
 
     pub fn restore(
@@ -65,14 +90,13 @@ impl LiveSession {
             provider,
             storage,
             id: summary.id,
-            folder: summary.folder,
-            started: Some(Started {
-                title: summary.title,
-                last_message: summary.last_message,
-            }),
+            worktree: summary.worktree,
+            title: summary.title,
+            last_message: summary.last_message,
             state: Session::restore(saved),
-            agent: None,
+            worker: Worker::Resting,
             older: OlderEntries::NotLoading,
+            notices: Vec::new(),
         }
     }
 
@@ -80,8 +104,12 @@ impl LiveSession {
         self.id
     }
 
-    pub fn folder(&self) -> &Arc<Path> {
-        &self.folder
+    pub fn worktree(&self) -> &Worktree {
+        &self.worktree
+    }
+
+    pub fn title(&self) -> &Arc<str> {
+        &self.title
     }
 
     pub fn state(&self) -> &Session {
@@ -92,39 +120,31 @@ impl LiveSession {
         self.provider.name()
     }
 
-    pub fn summary(&self) -> Option<SessionSummary> {
-        let started = self.started.as_ref()?;
-        Some(SessionSummary {
+    pub fn summary(&self) -> SessionSummary {
+        SessionSummary {
             id: self.id,
-            folder: self.folder.clone(),
-            title: started.title.clone(),
-            last_message: started.last_message,
+            worktree: self.worktree.clone(),
+            title: self.title.clone(),
+            last_message: self.last_message,
             activity: self.state.activity(),
-        })
+        }
     }
 
-    pub fn title(&self) -> Option<&Arc<str>> {
-        self.started.as_ref().map(|started| &started.title)
+    pub fn problems(&self) -> impl Iterator<Item = &Arc<str>> {
+        let older = self.why_older_is_missing();
+        older.into_iter().chain(&self.notices)
     }
 
-    pub fn has_started(&self) -> bool {
-        self.started.is_some()
-    }
-
-    pub fn has_an_agent(&self) -> bool {
-        self.agent.is_some()
+    pub fn is_resting(&self) -> bool {
+        matches!(self.worker, Worker::Resting)
     }
 
     pub fn rests_after(&self) -> Option<Duration> {
-        (self.has_an_agent() && self.state.is_idle()).then_some(RESTS_AFTER)
+        (!self.is_resting() && self.state.is_idle()).then_some(RESTS_AFTER)
     }
 
     pub fn can_be_reloaded(&self) -> bool {
-        !self.has_an_agent() && self.state.allowed().is_empty() && self.storage.has_written(self.id)
-    }
-
-    pub fn move_to(&mut self, folder: Arc<Path>) {
-        self.folder = folder;
+        self.is_resting() && self.state.allowed().is_empty() && self.storage.has_written(self.id)
     }
 
     pub fn send(&mut self, request: &str) -> Option<Sent> {
@@ -132,29 +152,59 @@ impl LiveSession {
         if request.is_empty() {
             return None;
         }
-        let title = match &self.started {
-            Some(started) => started.title.clone(),
-            None => SessionSummary::title_for(&request),
+        let sent = match &self.worker {
+            Worker::Preparing { .. } => return None,
+            Worker::Agent(agent) => {
+                let line = agent.free_line()?;
+                self.state.send(request.clone()).ok()?;
+                line.send(request);
+                Sent::ToTheRunningAgent
+            }
+            Worker::Resting => {
+                self.state.send(request.clone()).ok()?;
+                if self.has_worked_in_its_worktree() {
+                    Sent::ToANewAgent(self.start_agent(request))
+                } else {
+                    Sent::OncePrepared(self.prepare(request))
+                }
+            }
         };
-        let sent = if let Some(agent) = &self.agent {
-            let line = agent.free_line()?;
-            self.state.send(request.clone()).ok()?;
-            line.send(request);
-            Sent::ToTheRunningAgent
-        } else {
-            self.state.send(request.clone()).ok()?;
-            Sent::ToANewAgent(self.start_agent(request))
-        };
-        self.started = Some(Started {
-            title,
-            last_message: SystemTime::now(),
-        });
+        self.last_message = SystemTime::now();
+        self.notices.clear();
         Some(sent)
+    }
+
+    pub fn finish_preparing(&mut self, Prepared(made): Prepared) -> Began {
+        let Worker::Preparing { request, .. } = &self.worker else {
+            return Began::Nothing(self.receive(Vec::new()));
+        };
+        let request = request.clone();
+        self.worker = Worker::Resting;
+        let why_not = match made {
+            Ok(notices) => {
+                let notices = notices.iter().map(|notice| notice.to_string().into());
+                self.notices = notices.collect();
+                return Began::Working(self.start_agent(request));
+            }
+            Err(GitError::Stopped) => Event::TurnEnded {
+                started_by: StartedBy::User,
+                outcome: Outcome::Stopped,
+            },
+            Err(error) => Event::AgentStopped {
+                reason: format!("Marimba couldn't set up a worktree for this session. {error}")
+                    .into(),
+            },
+        };
+        Began::Nothing(self.receive(vec![why_not]))
+    }
+
+    pub fn take_undelivered(&mut self) -> Option<Arc<str>> {
+        self.state.take_undelivered()
     }
 
     pub fn receive(&mut self, news: Vec<Event>) -> Changed {
         if news.iter().any(Event::ends_the_agent) {
-            self.agent = None;
+            self.worker = Worker::Resting;
         }
         let entries_before = self.state.entries().len();
         let first_entry = news
@@ -162,6 +212,7 @@ impl LiveSession {
             .map(|event| self.state.apply(event))
             .fold(entries_before, usize::min);
         Changed {
+            entries_before,
             first_entry,
             new_entries: self.state.entries().len() - entries_before,
             undelivered: self.state.take_undelivered(),
@@ -169,7 +220,10 @@ impl LiveSession {
     }
 
     pub fn answer(&mut self, approval: &str, answer: Answer) -> bool {
-        let Some(line) = self.agent.as_ref().and_then(Agent::free_line) else {
+        let Worker::Agent(agent) = &self.worker else {
+            return false;
+        };
+        let Some(line) = agent.free_line() else {
             return false;
         };
         let Some(approval) = self.state.answer(approval, answer) else {
@@ -180,10 +234,10 @@ impl LiveSession {
     }
 
     pub fn stop_turn(&self) {
-        if let Some(agent) = &self.agent
-            && self.state.is_in_a_turn()
-        {
-            agent.stop_turn();
+        match &self.worker {
+            Worker::Agent(agent) if self.state.is_in_a_turn() => agent.stop_turn(),
+            Worker::Preparing { stop, .. } => stop.ask(),
+            Worker::Agent(_) | Worker::Resting => {}
         }
     }
 
@@ -193,13 +247,20 @@ impl LiveSession {
 
     pub fn rest(&mut self) {
         if self.state.is_idle() {
-            self.agent = None;
+            self.worker = Worker::Resting;
         }
     }
 
     pub fn close(&mut self) -> impl Future<Output = ()> + use<> {
         self.state.close();
-        let stopping = self.agent.take().map(Agent::stop);
+        let stopping = match mem::replace(&mut self.worker, Worker::Resting) {
+            Worker::Agent(agent) => Some(agent.stop()),
+            Worker::Preparing { stop, .. } => {
+                stop.ask();
+                None
+            }
+            Worker::Resting => None,
+        };
         self.save();
         async move {
             if let Some(stopping) = stopping {
@@ -209,27 +270,36 @@ impl LiveSession {
     }
 
     pub fn save(&mut self) {
-        let Some(started) = &self.started else {
-            return;
-        };
         if let Some(unsaved) = self.state.take_unsaved() {
-            self.storage.change_session(
-                self.id,
-                self.folder.clone(),
-                started.last_message,
-                unsaved,
-            );
+            self.storage
+                .change_session(self.id, self.worktree.clone(), self.last_message, unsaved);
+        }
+    }
+
+    fn has_worked_in_its_worktree(&self) -> bool {
+        self.state.resume_from().is_some()
+    }
+
+    fn prepare(&mut self, request: Arc<str>) -> Preparation {
+        let stop = Stop::default();
+        self.worker = Worker::Preparing {
+            request,
+            stop: stop.clone(),
+        };
+        Preparation {
+            worktree: self.worktree.clone(),
+            stop,
         }
     }
 
     fn start_agent(&mut self, request: Arc<str>) -> Events {
         let launch = Launch {
-            folder: self.folder.to_path_buf(),
+            folder: self.worktree.folder.to_path_buf(),
             resume_from: self.state.resume_from().cloned(),
             allowed: self.state.allowed().to_vec(),
         };
         let (agent, events) = self.provider.start(launch, request);
-        self.agent = Some(agent);
+        self.worker = Worker::Agent(agent);
         events
     }
 }

@@ -1,11 +1,11 @@
-use crate::driver::{Folder, click, open_folder, press, send, start, wait_until_shown};
+use crate::driver::{Folder, click, open_project, press, send, start, wait_until_shown};
 use gpui_kit::TestAppContext;
 
 #[gpui_kit::test]
 async fn the_stop_button_and_escape_end_the_turn(cx: &mut TestAppContext) {
     let folder = Folder::new("stopping");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     let mut conversation = Vec::new();
     for stop_with in ["the button", "escape"] {
         send("Work until stopped", window, cx);
@@ -31,7 +31,7 @@ async fn the_stop_button_and_escape_end_the_turn(cx: &mut TestAppContext) {
 async fn stopping_withdraws_what_was_waiting(cx: &mut TestAppContext) {
     let folder = Folder::new("withdrawing");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Ask to run deploy", window, cx);
     let asking = [
         "Ask to run deploy",

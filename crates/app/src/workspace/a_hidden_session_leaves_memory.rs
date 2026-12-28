@@ -1,11 +1,12 @@
 use super::*;
-use agent_core::Storage;
+use agent_core::{Project, Storage};
 use gpui_kit::{TestAppContext, WeakEntity, WindowHandle, test::TestWindowExt};
 use session_model::{Activity, Entry};
 use std::{
     env, fs,
     os::unix::fs::PermissionsExt,
-    process, thread,
+    process::{self, Command},
+    thread,
     time::{Duration, Instant},
 };
 
@@ -17,10 +18,11 @@ echo '{"type":"system","subtype":"init","session_id":"one"}'
 echo '{"type":"result","is_error":false}'
 exec sleep 60
 "#;
+const MAKE_A_REPOSITORY: &str = "unset GIT_DIR GIT_COMMON_DIR GIT_INDEX_FILE GIT_WORK_TREE; git init --quiet project && git -C project -c user.name=Ferry -c user.email=ferry@example.com -c commit.gpgsign=false commit --quiet --allow-empty --message one";
 const STOPS_HALFWAY: &str = r#"#!/bin/sh
 read request
 echo '{"type":"system","subtype":"init","session_id":"one"}'
-while [ ! -e exit ]; do sleep 0.01; done
+while [ ! -e "$(dirname "$0")/exit" ]; do sleep 0.01; done
 "#;
 
 #[gpui_kit::test]
@@ -56,7 +58,16 @@ impl Folder {
         let program = folder.join("agent");
         fs::write(&program, agent).expect("the folder is writable");
         fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).expect("it is our file");
+        let made = Command::new("sh")
+            .args(["-c", MAKE_A_REPOSITORY])
+            .current_dir(&folder)
+            .status();
+        assert!(made.expect("sh runs").success());
         Self(folder)
+    }
+
+    fn project(&self) -> Project {
+        Project::containing(&self.0.join("project")).expect("it is a repository")
     }
 }
 
@@ -79,9 +90,11 @@ fn hide_a_session(
     let provider = Provider::at(folder.0.join("agent")).expect("the agent thread starts");
     let opening = Storage::open(&folder.0.join("sessions.sqlite")).expect("the storage opens");
     let last_time = LastTime::load(opening).expect("the storage is empty");
-    let project = Some(folder.0.clone());
-    let window =
-        cx.add_window(|window, cx| Workspace::new(provider, last_time, project, window, cx));
+    let project = Some(folder.project());
+    let worktrees = folder.0.join("worktrees");
+    let window = cx.add_window(|window, cx| {
+        Workspace::new(provider, last_time, worktrees, project, window, cx)
+    });
     cx.run_until_parked();
     cx.update_window(window.into(), |_, window, cx| {
         window.input("one", cx);
@@ -99,7 +112,7 @@ fn hide_a_session(
 
     let hidden = window.update(cx, |workspace, window, cx| {
         let hidden = workspace.live[0].conversation.downgrade();
-        workspace.start_session(folder.0.as_path().into(), window, cx);
+        workspace.show_new_session(folder.project(), window, cx);
         hidden
     });
     cx.run_until_parked();

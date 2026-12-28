@@ -1,4 +1,4 @@
-use agent_core::{SessionId, SessionSummary};
+use agent_core::{Project, SessionId, SessionSummary};
 use gpui_kit::SharedString;
 use session_model::Activity;
 use std::{
@@ -18,7 +18,7 @@ pub struct SessionList {
 }
 
 pub enum Row<'a> {
-    Folder(&'a Path),
+    Project(&'a Project),
     Session(&'a SessionSummary),
 }
 
@@ -58,22 +58,25 @@ impl SessionList {
     }
 
     pub fn rows(&self) -> impl Iterator<Item = Row<'_>> {
-        self.folders().flat_map(|sessions| {
-            let folder = iter::once(Row::Folder(&sessions[0].folder));
-            folder.chain(sessions.iter().map(Row::Session))
+        self.projects().flat_map(|sessions| {
+            let project = iter::once(Row::Project(&sessions[0].worktree.project));
+            project.chain(sessions.iter().map(Row::Session))
         })
     }
 
     pub fn row_of(&self, id: SessionId) -> Option<usize> {
         self.rows().position(|row| match row {
-            Row::Folder(_) => false,
+            Row::Project(_) => false,
             Row::Session(session) => session.id == id,
         })
     }
 
-    pub fn folder_label(&self, folder: &Path) -> SharedString {
+    pub fn label(&self, project: &Project) -> SharedString {
+        let folder = project.folder();
         let others = || {
-            let folders = self.folders().map(|sessions| &*sessions[0].folder);
+            let folders = self
+                .projects()
+                .map(|sessions| sessions[0].worktree.project.folder());
             folders.filter(|other| *other != folder)
         };
         let label = (1..folder.iter().count())
@@ -96,22 +99,24 @@ impl SessionList {
         self.sessions.get(next).map(|session| session.id)
     }
 
-    fn folders(&self) -> impl Iterator<Item = &[SessionSummary]> {
-        self.sessions.chunk_by(|a, b| a.folder == b.folder)
+    fn projects(&self) -> impl Iterator<Item = &[SessionSummary]> {
+        self.sessions
+            .chunk_by(|a, b| a.worktree.project == b.worktree.project)
     }
 
     fn sort(&mut self) {
-        let mut latest_in_folder = HashMap::new();
+        let mut latest_in_project = HashMap::new();
         for session in &self.sessions {
-            let latest = latest_in_folder
-                .entry(session.folder.clone())
+            let latest = latest_in_project
+                .entry(session.worktree.project.clone())
                 .or_insert(session.last_message);
             *latest = session.last_message.max(*latest);
         }
         self.sessions.sort_by_cached_key(|session| {
+            let project = &session.worktree.project;
             (
-                Reverse(latest_in_folder[&session.folder]),
-                session.folder.clone(),
+                Reverse(latest_in_project[project]),
+                project.clone(),
                 Reverse((session.last_message, session.id)),
             )
         });

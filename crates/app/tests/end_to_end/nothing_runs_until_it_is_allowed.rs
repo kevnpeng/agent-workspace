@@ -1,5 +1,5 @@
 use crate::driver::{
-    Folder, click_text, double_click_text, open_folder, press, send, shown, start, type_message,
+    Folder, click_text, double_click_text, open_project, press, send, shown, start, type_message,
     unsent_message, wait_until_shown,
 };
 use gpui_kit::TestAppContext;
@@ -24,7 +24,7 @@ const ASKING: [&str; 11] = [
 async fn a_command_waits_for_the_answer_it_is_given(cx: &mut TestAppContext) {
     let folder = Folder::new("asking");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     let mut conversation = Vec::new();
     for (answer, outcome) in [
         ("Deny", &["Run", "deploy", "denied"][..]),
@@ -57,7 +57,7 @@ async fn a_command_waits_for_the_answer_it_is_given(cx: &mut TestAppContext) {
 async fn enter_never_answers_for_the_user(cx: &mut TestAppContext) {
     let folder = Folder::new("enter");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Ask to run deploy", window, cx);
     wait_until_shown(&ASKING, window, cx).await;
 
@@ -73,7 +73,7 @@ async fn enter_never_answers_for_the_user(cx: &mut TestAppContext) {
 async fn a_double_click_answers_only_what_was_on_screen(cx: &mut TestAppContext) {
     let folder = Folder::new("three-times");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Ask three times", window, cx);
     let still_waiting = [
         &["Run", "second", "waiting", "Run", "third", "waiting"][..],
@@ -112,7 +112,7 @@ async fn a_double_click_answers_only_what_was_on_screen(cx: &mut TestAppContext)
 async fn a_request_the_app_cannot_show_does_not_hang_the_turn(cx: &mut TestAppContext) {
     let folder = Folder::new("unusual");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Ask something unusual", window, cx);
     wait_until_shown(&["Ask something unusual", "I'll do without."], window, cx).await;
 }
@@ -121,7 +121,7 @@ async fn a_request_the_app_cannot_show_does_not_hang_the_turn(cx: &mut TestAppCo
 async fn reading_a_file_waits_for_an_answer_too(cx: &mut TestAppContext) {
     let folder = Folder::new("reading");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Ask to read /elsewhere/a.md", window, cx);
     let asking = [
         &["Ask to read /elsewhere/a.md"][..],
@@ -143,7 +143,7 @@ async fn reading_a_file_waits_for_an_answer_too(cx: &mut TestAppContext) {
 async fn a_question_says_why_it_is_asked(cx: &mut TestAppContext) {
     let folder = Folder::new("searching");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Ask to search for retries", window, cx);
     let asking = [
         &["Ask to search for retries"][..],
@@ -165,7 +165,7 @@ async fn a_question_says_why_it_is_asked(cx: &mut TestAppContext) {
 async fn a_question_shows_the_settings_a_command_runs_with(cx: &mut TestAppContext) {
     let folder = Folder::new("settings");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Ask to leave the sandbox", window, cx);
     let asking = [
         &["Ask to leave the sandbox"][..],
@@ -181,7 +181,7 @@ async fn a_question_shows_the_settings_a_command_runs_with(cx: &mut TestAppConte
 async fn a_subagent_waits_for_an_answer_too(cx: &mut TestAppContext) {
     let folder = Folder::new("subagent");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Ask from a subagent", window, cx);
     let asking = [
         &["Ask from a subagent", "Run\u{a0}", "ls", "?"][..],
@@ -198,7 +198,7 @@ async fn a_subagent_waits_for_an_answer_too(cx: &mut TestAppContext) {
 async fn a_long_command_is_shown_in_full_before_it_runs(cx: &mut TestAppContext) {
     let folder = Folder::new("long-command");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Ask about 1000 folders", window, cx);
     let command = format!("deploy{}", " folder".repeat(1_000));
     let scope =
@@ -216,7 +216,7 @@ async fn a_long_command_is_shown_in_full_before_it_runs(cx: &mut TestAppContext)
 async fn a_command_too_long_to_show_says_how_much_is_missing(cx: &mut TestAppContext) {
     let folder = Folder::new("too-long");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Ask about 3000 folders", window, cx);
     let command = format!("deploy{}", " folder".repeat(3_000));
     let scope =

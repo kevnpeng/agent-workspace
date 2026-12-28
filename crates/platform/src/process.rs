@@ -2,11 +2,15 @@ use std::{
     ffi::c_void,
     io,
     mem::{self, MaybeUninit},
-    thread,
+    os::unix::process::CommandExt,
+    process::Command,
+    ptr, thread,
     time::{Duration, Instant},
 };
 
 const SIGTERM: i32 = 15;
+const REPLACE_THE_BLOCKED: i32 = 3;
+const NONE: u32 = 0;
 const BASIC_DETAILS: i32 = 3;
 const BETWEEN_LOOKS: Duration = Duration::from_millis(10);
 
@@ -21,6 +25,7 @@ struct BasicDetails {
 
 unsafe extern "C" {
     safe fn kill(process_id: i32, signal: i32) -> i32;
+    fn pthread_sigmask(how: i32, signals: *const u32, before: *mut u32) -> i32;
     fn proc_pidinfo(
         process_id: i32,
         kind: i32,
@@ -30,9 +35,28 @@ unsafe extern "C" {
     ) -> i32;
 }
 
+pub fn block_no_signals(command: &mut Command) {
+    let unblock = || match unsafe { pthread_sigmask(REPLACE_THE_BLOCKED, &NONE, ptr::null_mut()) } {
+        0 => Ok(()),
+        error => Err(io::Error::from_raw_os_error(error)),
+    };
+    unsafe { command.pre_exec(unblock) };
+}
+
 pub fn terminate(process_id: u32) -> io::Result<()> {
-    let process_id = i32::try_from(process_id).map_err(io::Error::other)?;
-    match kill(process_id, SIGTERM) {
+    send(
+        SIGTERM,
+        i32::try_from(process_id).map_err(io::Error::other)?,
+    )
+}
+
+pub fn terminate_group(leader: u32) -> io::Result<()> {
+    let leader = i32::try_from(leader).map_err(io::Error::other)?;
+    send(SIGTERM, -leader)
+}
+
+fn send(signal: i32, target: i32) -> io::Result<()> {
+    match kill(target, signal) {
         0 => Ok(()),
         _ => Err(io::Error::last_os_error()),
     }

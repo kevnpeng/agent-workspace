@@ -1,14 +1,14 @@
 mod a_failure_says_what_went_wrong;
-mod a_folder_can_be_opened_at_launch;
 mod a_line_shows_where_the_agents_memory_starts;
 mod a_long_list_of_sessions_draws_only_what_fits;
 mod a_message_gets_a_reply;
 mod a_missed_result_does_not_look_like_running;
+mod a_project_can_be_opened_at_launch;
 mod an_agent_that_outlived_the_app_is_ended;
 mod driver;
 mod idle_agents_are_stopped;
 mod idle_app_draws_no_frames;
-mod long_folder_names_leave_room;
+mod long_project_names_leave_room;
 mod nothing_runs_until_it_is_allowed;
 mod other_sessions_can_ask_for_the_user;
 mod quitting_stops_the_agent;

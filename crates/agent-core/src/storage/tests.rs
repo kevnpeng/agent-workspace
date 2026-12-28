@@ -1,6 +1,7 @@
 mod opening_a_saved_file;
 
 use super::*;
+use crate::Project;
 use session_model::{
     Action, AgentProcess, ChangeKind, Event, FileChange, Look, MemoryChange, Progress,
     SavedActivity, Session, Step, StepResult, StepState, Target, Work,
@@ -194,7 +195,10 @@ fn a_long_session_loads_a_part_at_a_time() {
 fn every_session_is_listed_with_its_first_line() {
     let file = File::new("listed");
     let storage = file.open();
-    let folder: Arc<Path> = Path::new("/code/tram").into();
+    let worktree = Worktree {
+        project: Project::saved(Path::new("/code/tram").into()),
+        folder: Path::new("/trees/tram/one").into(),
+    };
     let last_message = UNIX_EPOCH + Duration::from_millis(1_798_000_000_123);
     let long = "\u{e9}".repeat(LONGEST_TITLE + 1);
     let expected = [
@@ -230,10 +234,10 @@ fn every_session_is_listed_with_its_first_line() {
             text: message.into(),
         }]);
         session.progress.activity = activity;
-        storage.change_session(id, folder.clone(), last_message, session);
+        storage.change_session(id, worktree.clone(), last_message, session);
         SessionSummary {
             id,
-            folder: folder.clone(),
+            worktree: worktree.clone(),
             title: title.into(),
             last_message,
             activity: listed_as,
@@ -281,7 +285,7 @@ fn a_failed_write_is_tried_again_with_the_next_one() {
         entries: BTreeMap::from([(1, Entry::Stopped)]),
         ..Unsaved::default()
     };
-    storage.change_session(id, Path::new("/code/ferry").into(), later, newer);
+    storage.change_session(id, ferry(), later, newer);
     storage.refuse_changes(false);
     storage.write().expect("the changes are saved");
     assert!(storage.has_written(id));
@@ -317,8 +321,14 @@ fn save(storage: &Storage, entries: Vec<Entry>) -> SessionId {
 }
 
 fn change(storage: &Storage, id: SessionId, unsaved: Unsaved) {
-    let folder = Path::new("/code/ferry");
-    storage.change_session(id, folder.into(), UNIX_EPOCH, unsaved);
+    storage.change_session(id, ferry(), UNIX_EPOCH, unsaved);
+}
+
+fn ferry() -> Worktree {
+    Worktree {
+        project: Project::saved(Path::new("/code/ferry").into()),
+        folder: Path::new("/trees/ferry/one").into(),
+    }
 }
 
 fn unsaved(entries: Vec<Entry>) -> Unsaved {

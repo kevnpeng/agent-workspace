@@ -2,6 +2,8 @@ mod folder;
 
 pub use folder::Folder;
 
+use agent_core::Project;
+use app::Places;
 use gpui_kit::{
     AnyWindowHandle, AppContext, ElementId, Modifiers, MouseDownEvent, MouseUpEvent, Pixels, Point,
     ScrollDelta, ScrollEvent, SharedString, TestAppContext, VisualTestContext, Window,
@@ -31,7 +33,8 @@ pub fn start(folder: &Folder, cx: &mut TestAppContext) -> AnyWindowHandle {
 }
 
 pub fn start_in(folder: &Folder, cx: &mut TestAppContext) -> AnyWindowHandle {
-    start_with(fake_agent(), Some(folder.path().to_owned()), folder, cx)
+    let project = Project::containing(folder.path()).expect("it is a repository");
+    start_with(fake_agent(), Some(project), folder, cx)
 }
 
 fn fake_agent() -> PathBuf {
@@ -40,7 +43,7 @@ fn fake_agent() -> PathBuf {
 
 pub fn start_with(
     executable: PathBuf,
-    opened_at_launch: Option<PathBuf>,
+    opened_at_launch: Option<Project>,
     folder: &Folder,
     cx: &mut TestAppContext,
 ) -> AnyWindowHandle {
@@ -72,17 +75,20 @@ pub fn everything_shown_while_opening(
 
 fn launch(
     executable: PathBuf,
-    opened_at_launch: Option<PathBuf>,
+    opened_at_launch: Option<Project>,
     folder: &Folder,
     cx: &mut TestAppContext,
 ) {
-    let sessions = folder.sessions();
+    let places = Places {
+        sessions: folder.sessions(),
+        worktrees: folder.worktrees(),
+    };
     let provider = Provider::at(executable).expect("the agent thread starts");
     cx.executor().allow_parking();
     cx.dispatcher
         .scheduler()
         .set_timeout_ticks(ENOUGH_TO_QUIT..=ENOUGH_TO_QUIT);
-    cx.update(|cx| app::start(cx, provider, sessions, opened_at_launch));
+    cx.update(|cx| app::start(cx, provider, places, opened_at_launch));
 }
 
 pub fn quit(cx: &mut TestAppContext) {
@@ -90,7 +96,7 @@ pub fn quit(cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
-pub fn open_folder(window: AnyWindowHandle, folder: &Folder, cx: &mut TestAppContext) {
+pub fn open_project(window: AnyWindowHandle, folder: &Folder, cx: &mut TestAppContext) {
     press("cmd-o", window, cx);
     cx.simulate_path_prompt_response(|_| Some(vec![folder.path().to_owned()]));
     cx.run_until_parked();

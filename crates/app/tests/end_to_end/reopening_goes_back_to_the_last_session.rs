@@ -1,10 +1,11 @@
 use crate::driver::{
-    Folder, open_folder, quit, scroll, send, shown, start, wait_until, wait_until_shown,
+    Folder, open_project, quit, scroll, send, shown, start, unsent_message, wait_until,
+    wait_until_shown,
 };
 use gpui_kit::{AnyWindowHandle, Pixels, TestAppContext, px};
 use std::fs;
 
-const FOLDER_SCREEN: [&str; 1] = ["Open folder"];
+const PROJECT_SCREEN: [&str; 1] = ["Open project"];
 const CUT_OFF: &str = "Marimba closed while Claude was still working. It may have carried on until you reopened Marimba.";
 const STEP: Pixels = px(300.);
 
@@ -15,8 +16,8 @@ async fn a_session_goes_on_after_reopening(
 ) {
     let folder = Folder::new("reopened");
     let window = start(&folder, before);
-    assert_eq!(shown(window, before), FOLDER_SCREEN);
-    open_folder(window, &folder, before);
+    assert_eq!(shown(window, before), PROJECT_SCREEN);
+    open_project(window, &folder, before);
     send("Use tools", window, before);
     fs::write(folder.path().join("finish-tools"), "").expect("the folder is writable");
     wait_for_the_end_of("Ran", window, before);
@@ -44,7 +45,7 @@ async fn results_that_never_came_are_still_unknown(
 ) {
     let folder = Folder::new("unknown");
     let window = start(&folder, before);
-    open_folder(window, &folder, before);
+    open_project(window, &folder, before);
     send("Send nothing readable", window, before);
     fs::write(folder.path().join("finish-the-turn"), "").expect("the folder is writable");
     wait_for_the_end_of("All 40 tests pass.", window, before);
@@ -64,7 +65,7 @@ async fn a_turn_cut_off_by_quitting_says_it_was_stopped(
 ) {
     let folder = Folder::new("cut-off");
     let window = start(&folder, before);
-    open_folder(window, &folder, before);
+    open_project(window, &folder, before);
     send("Start writing", window, before);
     let writing = ["Start writing", "Once upon", "Working"];
     wait_until_shown(&writing, window, before).await;
@@ -82,7 +83,7 @@ async fn a_turn_cut_off_by_a_crash_does_not_claim_the_agent_stopped(
 ) {
     let folder = Folder::new("still-running");
     let window = start(&folder, before);
-    open_folder(window, &folder, before);
+    open_project(window, &folder, before);
     send("Ask to run make", window, before);
     wait_until("the agent never asked", || {
         before.run_until_parked();
@@ -105,13 +106,34 @@ async fn a_turn_cut_off_by_a_crash_does_not_claim_the_agent_stopped(
 }
 
 #[gpui_kit::test]
+fn a_request_that_never_reached_an_agent_can_still_be_sent(
+    before: &mut TestAppContext,
+    after: &mut TestAppContext,
+) {
+    let folder = Folder::new("never-sent");
+    folder.git(&["update-ref", "-d", "HEAD"]);
+    let window = start(&folder, before);
+    open_project(window, &folder, before);
+    send("Say hello", window, before);
+    wait_until("it never failed", || {
+        before.run_until_parked();
+        unsent_message(window, before) == "Say hello"
+    });
+    quit(before);
+
+    let window = start(&folder, after);
+    assert_eq!(shown(window, after)[..2], ["Say hello", "Failed"]);
+    assert_eq!(unsent_message(window, after), "Say hello");
+}
+
+#[gpui_kit::test]
 async fn background_work_cut_off_by_a_crash_says_so(
     before: &mut TestAppContext,
     after: &mut TestAppContext,
 ) {
     let folder = Folder::new("background");
     let window = start(&folder, before);
-    open_folder(window, &folder, before);
+    open_project(window, &folder, before);
     send("Build in the background", window, before);
     wait_for_the_end_of("The build is running.", window, before);
     let as_the_crash_left_it = folder.copy_of_what_is_saved("background-after-the-crash");
@@ -135,7 +157,7 @@ async fn background_work_cut_off_by_a_crash_says_so(
 fn a_long_session_loads_as_it_is_scrolled(before: &mut TestAppContext, after: &mut TestAppContext) {
     let folder = Folder::new("long-reopened");
     let window = start(&folder, before);
-    open_folder(window, &folder, before);
+    open_project(window, &folder, before);
     send("Reply 1000 times", window, before);
     wait_for_the_end_of("Reply 1000.", window, before);
     assert_every_reply_is_there(window, before);

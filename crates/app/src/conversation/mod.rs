@@ -4,35 +4,29 @@ mod activity;
 mod approval;
 mod following_the_agent;
 mod formatted_replies;
-mod message_box;
 mod on_screen;
 mod rows;
 mod saving;
 
 use crate::{
-    button,
+    message_box::{self, MessageBox, Submitted},
     storage_writer::{StorageWriter, Written},
-    theme::{self, TypographyExt},
 };
-use agent_core::{LiveSession, Sent};
+use agent_core::{Began, Changed, LiveSession, Preparation, Prepared, Sent};
 use following_the_agent::FollowingTheAgent;
 use formatted_replies::FormattedReplies;
 use gpui_kit::{
-    App, Context, Div, Entity, FollowMode, IntoElement, ListAlignment, ListState, ParentElement,
-    Pixels, Render, SharedString, Styled, Subscription, Window,
-    base::input::{InputEvent, TextareaState},
-    div, list, px,
+    App, AppContext, Context, Div, Entity, FollowMode, IntoElement, ListAlignment, ListState,
+    ParentElement, Pixels, Render, Styled, Subscription, Window, div, list, px,
 };
 use session_model::{Answer, Event};
-use std::{path::Path, sync::Arc};
 
-const COLUMN_WIDTH: Pixels = px(780.);
 const DRAWN_BEYOND_THE_EDGES: Pixels = px(400.);
 
 pub struct Conversation {
     session: LiveSession,
     writer: Entity<StorageWriter>,
-    message: Entity<TextareaState>,
+    message: Entity<MessageBox>,
     rows: ListState,
     is_on_screen: bool,
     replies: FormattedReplies,
@@ -42,18 +36,23 @@ pub struct Conversation {
 
 impl Conversation {
     pub fn new(
-        session: LiveSession,
+        mut session: LiveSession,
         writer: Entity<StorageWriter>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let message = message_box::message(session.agent_name(), window, cx);
+        let message = cx.new(|cx| MessageBox::new(session.agent_name(), window, cx));
+        if let Some(draft) = session.take_undelivered() {
+            message.update(cx, |message, cx| message.write_draft(&draft, window, cx));
+        }
         let subscriptions = [
-            cx.subscribe_in(&message, window, |conversation, _, event, window, cx| {
-                if let InputEvent::PressEnter { shift: false, .. } = event {
-                    conversation.send(window, cx);
-                }
-            }),
+            cx.subscribe_in(
+                &message,
+                window,
+                |conversation, _, Submitted(request), window, cx| {
+                    conversation.send(request, window, cx);
+                },
+            ),
             cx.subscribe(&writer, |conversation, _, _: &Written, cx| {
                 conversation.forget_old_entries(cx);
             }),
@@ -87,29 +86,18 @@ impl Conversation {
         &self.session
     }
 
-    pub fn title(&self) -> SharedString {
-        match self.session.title() {
-            Some(title) => title.clone().into(),
-            None => "New session".into(),
-        }
-    }
-
-    pub fn move_to(&mut self, folder: Arc<Path>) {
-        self.session.move_to(folder);
-    }
-
-    fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn send(&mut self, request: &str, window: &mut Window, cx: &mut Context<Self>) {
         let next = self.session.state().entries().len();
-        let request = self.message.read(cx).value();
-        match self.session.send(&request) {
+        match self.session.send(request) {
             None => return,
             Some(Sent::ToTheRunningAgent) => {}
             Some(Sent::ToANewAgent(events)) => self.follow_the_agent(events, window, cx),
+            Some(Sent::OncePrepared(preparation)) => self.prepare(preparation, window, cx),
         }
         self.rows.splice(next..next + 1, 2);
         self.rows.set_follow_mode(FollowMode::Tail);
         self.message
-            .update(cx, |message, cx| message.set_value("", window, cx));
+            .update(cx, |message, cx| message.clear(window, cx));
         self.session_changed(cx);
     }
 
@@ -136,15 +124,52 @@ impl Conversation {
             .update(cx, |message, cx| message.focus(window, cx));
     }
 
+    pub fn prepare(
+        &mut self,
+        preparation: Preparation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let prepared = cx.background_spawn(async move { preparation.run() });
+        cx.spawn_in(window, async move |conversation, cx| {
+            let prepared = prepared.await;
+            conversation
+                .update_in(cx, |conversation, window, cx| {
+                    conversation.finish_preparing(prepared, window, cx);
+                })
+                .ok();
+        })
+        .detach();
+    }
+
+    fn finish_preparing(
+        &mut self,
+        prepared: Prepared,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match self.session.finish_preparing(prepared) {
+            Began::Working(events) => {
+                self.follow_the_agent(events, window, cx);
+                cx.notify();
+            }
+            Began::Nothing(changed) => self.show_changes(changed, window, cx),
+        }
+    }
+
     fn show(&mut self, news: Vec<Event>, window: &mut Window, cx: &mut Context<Self>) {
-        let entries_before = self.session.state().entries().len();
         let changed = self.session.receive(news);
-        self.rows
-            .splice(entries_before..entries_before, changed.new_entries);
+        self.show_changes(changed, window, cx);
+    }
+
+    fn show_changes(&mut self, changed: Changed, window: &mut Window, cx: &mut Context<Self>) {
+        let end = changed.entries_before;
+        self.rows.splice(end..end, changed.new_entries);
         self.rows
             .remeasure_items(changed.first_entry..rows::count(self.session.state()));
         if let Some(request) = changed.undelivered {
-            self.write_draft(&request, window, cx);
+            self.message
+                .update(cx, |message, cx| message.write_draft(&request, window, cx));
         }
         if self.is_on_screen {
             self.session.mark_reviewed();
@@ -158,14 +183,6 @@ impl Conversation {
         cx.notify();
     }
 
-    fn write_draft(&self, draft: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.message.update(cx, |message, cx| {
-            if message.value().trim().is_empty() {
-                message.set_value(draft.to_owned(), window, cx);
-            }
-        });
-    }
-
     fn has_its_full_height(&self, row: usize, cx: &App) -> bool {
         self.replies
             .is_formatted(self.session.state().first_loaded() + row, cx)
@@ -177,27 +194,21 @@ impl Conversation {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let button = if self.session.state().is_in_a_turn() {
-            let stop = cx.listener(|conversation, _, window, cx| {
+            message_box::stop_button(cx.listener(|conversation, _, window, cx| {
                 conversation.stop_turn(window, cx);
-            });
-            message_box::stop_button().on_click(button::first_click(stop))
+            }))
         } else {
-            let has_text = !self.message.read(cx).value().trim().is_empty();
-            let send = cx.listener(|conversation, _, window, cx| conversation.send(window, cx));
-            message_box::send_button(has_text).on_click(send)
+            message_box::send_button(&self.message, cx)
         };
-        let problems = self.problems(cx).enumerate().map(|(index, problem)| {
-            div()
-                .pb_2()
-                .typography(theme::BODY)
-                .child(rows::text(("storage-problem", index), problem))
-        });
-        let problems: Vec<_> = problems.collect();
-        div().children(problems).child(message_box::message_box(
+        let approval = self.render_approval(window, cx);
+        let problems = self.session.problems();
+        message_box::footer(
+            problems.chain(self.writer.read(cx).problem()),
             &self.message,
-            self.render_approval(window, cx),
+            approval,
             button,
-        ))
+            cx,
+        )
     }
 
     fn render_approval(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
@@ -243,15 +254,6 @@ impl Render for Conversation {
             .flex_1()
             .min_h_0()
             .child(rows.flex_1().min_h_0())
-            .child(in_column(footer).flex_none().pt_2().pb_5())
+            .child(footer)
     }
-}
-
-fn in_column(content: impl IntoElement) -> Div {
-    div()
-        .w_full()
-        .flex()
-        .justify_center()
-        .px(theme::SPACING_LG)
-        .child(div().w_full().max_w(COLUMN_WIDTH).min_w_0().child(content))
 }

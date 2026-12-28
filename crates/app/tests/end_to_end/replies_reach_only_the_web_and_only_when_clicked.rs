@@ -1,4 +1,4 @@
-use crate::driver::{Folder, click_text, open_folder, send, start, wait_until_shown};
+use crate::driver::{Folder, click_text, open_project, send, start, wait_until_shown};
 use gpui_kit::{
     TestAppContext,
     http_client::{FakeHttpClient, Response},
@@ -20,7 +20,7 @@ async fn an_image_is_never_loaded(cx: &mut TestAppContext) {
             async { Ok(Response::builder().status(404).body(Default::default())?) }
         }));
     });
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
 
     let request = "Reply with Sales: ![a chart](https://example.com/chart.png?secret=1)";
     send(request, window, cx);
@@ -33,7 +33,7 @@ async fn an_image_is_never_loaded(cx: &mut TestAppContext) {
 async fn only_web_links_open(cx: &mut TestAppContext) {
     let folder = Folder::new("links");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     let links = [
         "[app](file:///System/Applications/Calculator.app)",
         "[settings](x-apple.systempreferences:)",

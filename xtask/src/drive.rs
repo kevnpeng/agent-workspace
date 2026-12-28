@@ -9,6 +9,7 @@ use std::{
 
 const WINDOW_SIZE: &str = "1100x700";
 const PATIENCE: Duration = Duration::from_secs(30);
+const MAKE_A_REPOSITORY: &str = "unset GIT_DIR GIT_COMMON_DIR GIT_INDEX_FILE GIT_WORK_TREE; git init --quiet && git -c user.name=Ferry -c user.email=ferry@example.com -c commit.gpgsign=false commit --quiet --allow-empty --message one";
 const ANYTHING_TO_CLICK: &str = "role:button";
 
 struct Sandbox(PathBuf);
@@ -18,6 +19,13 @@ impl Sandbox {
         let sandbox = Self(env::temp_dir().join(format!("marimba-drive-{}", process::id())));
         for folder in [sandbox.project(), sandbox.home(), sandbox.programs()] {
             fs::create_dir_all(folder)?;
+        }
+        let made = Command::new("sh")
+            .args(["-c", MAKE_A_REPOSITORY])
+            .current_dir(sandbox.project())
+            .status()?;
+        if !made.success() {
+            return Err(io::Error::other("Git couldn't create a repository"));
         }
         fs::copy(built.join("Marimba"), sandbox.app())?;
         fs::copy(built.join("fake-claude"), sandbox.programs().join("claude"))?;

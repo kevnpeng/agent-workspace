@@ -8,7 +8,7 @@ use output::{
 use session::{Session, argument};
 use std::{
     collections::HashSet,
-    fs,
+    env, fs,
     io::{self, Write},
     os::unix::process::CommandExt,
     path::Path,
@@ -38,10 +38,14 @@ const CLOSES_ITS_OUTPUT_BEFORE_IT_EXITS: &str =
     "exec >&-; touch silent; while [ ! -e finish-exiting ]; do sleep 0.01; done; exit 1";
 
 fn main() {
+    let worktree = env::current_dir().expect("the worktree exists");
+    go_to_the_project_of(&worktree);
+    fs::write("worked-in", worktree.as_os_str().as_encoded_bytes())
+        .expect("the folder is writable");
     fs::write("process-id", process::id().to_string()).expect("the folder is writable");
     let settings = argument("--settings").unwrap_or_default();
     fs::write("settings", settings).expect("the folder is writable");
-    let mut session = Session::open();
+    let mut session = Session::open(worktree);
     let mut seen = HashSet::new();
     while let Some(line) = next_line() {
         let id = field("uuid", &line);
@@ -61,6 +65,13 @@ fn main() {
             answer(id, request, &session);
         }
     }
+}
+
+fn go_to_the_project_of(worktree: &Path) {
+    let link = fs::read_to_string(worktree.join(".git")).expect("it is a worktree");
+    let link = link.trim_end().strip_prefix("gitdir: ");
+    let project = link.and_then(|own_data| Path::new(own_data).ancestors().nth(3));
+    env::set_current_dir(project.expect("it has a project")).expect("the project exists");
 }
 
 fn next_line() -> Option<String> {
@@ -133,7 +144,7 @@ fn answer(id: &str, request: &str, session: &Session) {
             reply("Once upon a time.");
             finish(id);
         }
-        ["Use", "tools"] => use_tools(id),
+        ["Use", "tools"] => use_tools(id, session.worktree()),
         ["Build", "in", "the", "background"] => {
             println!(
                 "{}",
@@ -305,9 +316,8 @@ fn is_an_order_to_stop(line: &str) -> bool {
     line.contains(r#""subtype":"interrupt""#)
 }
 
-fn use_tools(id: &str) {
-    let folder = std::env::current_dir().expect("the folder exists");
-    let folder = folder.display();
+fn use_tools(id: &str, worktree: &Path) {
+    let folder = worktree.display();
     let in_folder = |file: &str| format!(r#"{{"file_path":"{folder}/{file}"}}"#);
     for (step, name, input, result) in [
         ("a", "Read", in_folder("deliver.ts"), "null".into()),

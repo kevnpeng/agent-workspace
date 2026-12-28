@@ -1,5 +1,5 @@
 use crate::driver::{
-    Folder, frames_drawn, open_folder, send, shown, start, wait_until, wait_until_shown,
+    Folder, frames_drawn, open_project, send, shown, start, wait_until, wait_until_shown,
 };
 use gpui_kit::TestAppContext;
 use std::fs;
@@ -11,7 +11,7 @@ const ON_ARRIVAL_AND_ONCE_FORMATTED: u64 = 2;
 async fn a_reply_shows_before_it_is_finished(cx: &mut TestAppContext) {
     let folder = Folder::new("writing");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
 
     send("Start writing", window, cx);
     wait_until_shown(&["Start writing", "Once upon", "Working"], window, cx).await;
@@ -24,7 +24,7 @@ async fn a_reply_shows_before_it_is_finished(cx: &mut TestAppContext) {
 async fn text_that_arrives_between_two_frames_is_drawn_together(cx: &mut TestAppContext) {
     let folder = Folder::new("burst");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
 
     send("Write 10000 words", window, cx);
     let answered = folder.path().join("answered");

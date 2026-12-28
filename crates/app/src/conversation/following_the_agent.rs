@@ -30,7 +30,7 @@ impl Conversation {
     }
 
     pub(super) fn rest_once_idle(&mut self, cx: &mut Context<Self>) {
-        if !self.session.has_an_agent() {
+        if self.session.is_resting() {
             self.following = None;
         }
         let Some(following) = &mut self.following else {

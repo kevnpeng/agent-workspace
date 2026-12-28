@@ -1,16 +1,17 @@
 use crate::{
+    Places,
     message_screen::message_screen,
     theme,
     title_bar::{self, title_bar},
     workspace::{LastTime, Workspace},
 };
-use agent_core::{Opening, Storage};
+use agent_core::{Opening, Project, Storage};
 use gpui_kit::{
     App, AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString, Styled,
     Window, div,
 };
 use providers::Provider;
-use std::{path::PathBuf, process};
+use std::process;
 
 enum Startup {
     Opening,
@@ -22,8 +23,11 @@ enum Startup {
 impl Startup {
     fn new(
         provider: Provider,
-        sessions: PathBuf,
-        folder: Option<PathBuf>,
+        Places {
+            sessions,
+            worktrees,
+        }: Places,
+        project: Option<Project>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -46,9 +50,9 @@ impl Startup {
             startup
                 .update_in(cx, |startup, window, cx| {
                     *startup = match last_time {
-                        Ok(last_time) => Self::Open(
-                            cx.new(|cx| Workspace::new(provider, last_time, folder, window, cx)),
-                        ),
+                        Ok(last_time) => Self::Open(cx.new(|cx| {
+                            Workspace::new(provider, last_time, worktrees, project, window, cx)
+                        })),
                         Err(error) => {
                             let file = sessions.display();
                             let reason =
@@ -89,13 +93,13 @@ impl Render for Startup {
     }
 }
 
-pub fn open(cx: &mut App, provider: Provider, sessions: PathBuf, folder: Option<PathBuf>) {
+pub fn open(cx: &mut App, provider: Provider, places: Places, project: Option<Project>) {
     let window = gpui_kit::open_window(title_bar::window_options(), cx, |window, cx| {
         window.on_window_should_close(cx, |_, cx| {
             cx.quit();
             false
         });
-        cx.new(|cx| Startup::new(provider, sessions, folder, window, cx))
+        cx.new(|cx| Startup::new(provider, places, project, window, cx))
     });
     cx.spawn(async move |_| {
         if let Err(error) = window.await {

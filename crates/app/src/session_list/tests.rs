@@ -1,9 +1,9 @@
 use super::*;
-use agent_core::Storage;
+use agent_core::{Storage, Worktree};
 use std::{env, fs, process};
 
 #[test]
-fn folders_and_sessions_are_ordered_by_the_last_message() {
+fn projects_and_sessions_are_ordered_by_the_last_message() {
     let ids = ids("order");
     let mut list = list(&[
         (ids[0], "/code/ferry-web", 10),
@@ -23,7 +23,7 @@ fn folders_and_sessions_are_ordered_by_the_last_message() {
 }
 
 #[test]
-fn folders_with_the_same_name_also_show_what_they_are_in() {
+fn projects_with_the_same_name_also_show_what_they_are_in() {
     let ids = ids("names");
     let list = list(&[
         (ids[0], "/work/api", 30),
@@ -38,7 +38,7 @@ fn folders_with_the_same_name_also_show_what_they_are_in() {
 }
 
 #[test]
-fn folders_show_as_much_of_their_path_as_it_takes_to_tell_them_apart() {
+fn projects_show_as_much_of_their_path_as_it_takes_to_tell_them_apart() {
     let ids = ids("paths");
     let list = list(&[
         (ids[0], "/work/client-a/app/api", 30),
@@ -123,17 +123,20 @@ fn list(sessions: &[(SessionId, &str, u64)]) -> SessionList {
     let titled = sessions
         .iter()
         .enumerate()
-        .map(|(position, (id, folder, time))| SessionSummary {
+        .map(|(position, (id, project, time))| SessionSummary {
             title: position.to_string().into(),
-            ..session(*id, folder, *time, Activity::Quiet)
+            ..session(*id, project, *time, Activity::Quiet)
         });
     SessionList::new(titled.collect())
 }
 
-fn session(id: SessionId, folder: &str, time: u64, activity: Activity) -> SessionSummary {
+fn session(id: SessionId, project: &str, time: u64, activity: Activity) -> SessionSummary {
     SessionSummary {
         id,
-        folder: Path::new(folder).into(),
+        worktree: Worktree {
+            project: Project::saved(Path::new(project).into()),
+            folder: Path::new("/tree").into(),
+        },
         title: "0".into(),
         last_message: SystemTime::UNIX_EPOCH + Duration::from_secs(time),
         activity,
@@ -143,7 +146,7 @@ fn session(id: SessionId, folder: &str, time: u64, activity: Activity) -> Sessio
 fn rows(list: &SessionList) -> Vec<String> {
     list.rows()
         .map(|row| match row {
-            Row::Folder(folder) => list.folder_label(folder).to_string(),
+            Row::Project(project) => list.label(project).to_string(),
             Row::Session(session) => session.title.to_string(),
         })
         .collect()

@@ -1,4 +1,4 @@
-use crate::driver::{self, Folder, open_folder, send, start, wait_until_shown};
+use crate::driver::{self, Folder, open_project, send, start, wait_until_shown};
 use gpui_kit::{TestAppContext, VisualContext, VisualTestContext};
 use std::time::Duration;
 
@@ -15,7 +15,7 @@ fn an_idle_app_draws_no_frames(cx: &mut TestAppContext) {
 async fn an_idle_conversation_draws_no_frames(cx: &mut TestAppContext) {
     let folder = Folder::new("idle");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     assert_idle(&mut VisualTestContext::from_window(window, cx));
 
     send("Say hello", window, cx);
@@ -27,7 +27,7 @@ async fn an_idle_conversation_draws_no_frames(cx: &mut TestAppContext) {
 async fn a_turn_draws_no_frames_until_something_arrives(cx: &mut TestAppContext) {
     let folder = Folder::new("waiting");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Keep working", window, cx);
     wait_until_shown(&["Keep working", "Working on it.", "Working"], window, cx).await;
     assert_idle(&mut VisualTestContext::from_window(window, cx));
@@ -37,7 +37,7 @@ async fn a_turn_draws_no_frames_until_something_arrives(cx: &mut TestAppContext)
 async fn an_approval_draws_no_frames_while_it_waits(cx: &mut TestAppContext) {
     let folder = Folder::new("idle-approval");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     send("Ask about 1000 folders", window, cx);
     let command = format!("deploy{}", " folder".repeat(1_000));
     let scope =

@@ -1,8 +1,8 @@
 use crate::driver::{
-    Folder, is_in_view, open_folder, press, quit, scroll_sessions, send, sessions_shown, start,
+    Folder, is_in_view, open_project, press, quit, scroll_sessions, send, sessions_shown, start,
     type_message, unsent_message,
 };
-use agent_core::Storage;
+use agent_core::{Project, Storage, Worktree};
 use gpui_kit::{TestAppContext, px};
 use session_model::Session;
 use std::time::{Duration, SystemTime};
@@ -18,7 +18,7 @@ fn a_long_list_draws_what_fits_and_keeps_the_open_session_in_view(
     let folder = Folder::new("many-sessions");
     save_sessions(&folder);
     let window = start(&folder, before);
-    open_folder(window, &folder, before);
+    open_project(window, &folder, before);
     let listed = sessions_shown(window, before);
     assert_eq!(listed[..3], ["Sessions", "project", "Session 500"]);
     assert!(listed.len() < MOST_TEXTS, "{} texts", listed.len());
@@ -48,7 +48,7 @@ fn scrolling_away_a_session_with_the_focus_keeps_the_keyboard_working(cx: &mut T
     let folder = Folder::new("scrolled-focus");
     save_sessions(&folder);
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
     press("shift-tab", window, cx);
     scroll_sessions(px(-10_000.), window, cx);
     type_message("Goes here", window, cx);
@@ -66,7 +66,10 @@ fn save_sessions(folder: &Folder) {
         session.mark_reviewed();
         storage.change_session(
             storage.new_session(),
-            folder.path().into(),
+            Worktree {
+                project: Project::saved(folder.path().into()),
+                folder: folder.worktrees().into(),
+            },
             SystemTime::UNIX_EPOCH + Duration::from_secs(number),
             session.take_unsaved().expect("it has a message"),
         );

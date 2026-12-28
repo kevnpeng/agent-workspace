@@ -28,6 +28,25 @@ pub struct Unsaved {
     pub entries: BTreeMap<usize, Entry>,
 }
 
+impl SavedSession {
+    pub(crate) fn never_delivered(&self) -> Option<&Arc<str>> {
+        if self.progress.agent.is_some() {
+            return None;
+        }
+        self.latest.iter().rev().find_map(|entry| match entry {
+            Entry::Request { text, .. } => Some(text),
+            Entry::Writing(_)
+            | Entry::Reply(_)
+            | Entry::Look(_)
+            | Entry::Step(_)
+            | Entry::MemoryChange(_)
+            | Entry::Stopped
+            | Entry::CutOff
+            | Entry::Failure(_) => None,
+        })
+    }
+}
+
 impl Unsaved {
     pub fn update(&mut self, newer: Self) {
         self.progress = newer.progress;

@@ -1,0 +1,63 @@
+use std::{
+    error::Error,
+    fmt::{self, Display, Formatter},
+    io,
+    path::PathBuf,
+    process::ExitStatus,
+};
+
+#[derive(Debug)]
+pub enum GitError {
+    NotStarted(io::Error),
+    Folder(io::Error),
+    Refused(String),
+    RefusedSilently(i32),
+    Killed(ExitStatus),
+    Unreadable,
+    TookTooLong,
+    Stopped,
+    NoCommits,
+    ProjectIsGone(PathBuf),
+}
+
+impl GitError {
+    pub fn is_an_answer(&self) -> bool {
+        match self {
+            Self::Refused(_) | Self::RefusedSilently(_) => true,
+            Self::NotStarted(_)
+            | Self::Folder(_)
+            | Self::Killed(_)
+            | Self::Unreadable
+            | Self::TookTooLong
+            | Self::Stopped
+            | Self::NoCommits
+            | Self::ProjectIsGone(_) => false,
+        }
+    }
+}
+
+impl Display for GitError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotStarted(error) => write!(formatter, "Marimba couldn't run Git: {error}."),
+            Self::Folder(error) => write!(formatter, "Its folder couldn't be created: {error}."),
+            Self::Refused(reason) => write!(formatter, "Git said: {reason}"),
+            Self::RefusedSilently(code) => write!(formatter, "Git gave no reason (code {code})."),
+            Self::Killed(status) => write!(formatter, "Git stopped unexpectedly ({status})."),
+            Self::Unreadable => write!(formatter, "Marimba couldn't read Git's answer."),
+            Self::TookTooLong => write!(formatter, "Git took too long."),
+            Self::Stopped => write!(formatter, "You stopped it."),
+            Self::NoCommits => write!(
+                formatter,
+                "The project has no commits to start from. Make one, then send the message again."
+            ),
+            Self::ProjectIsGone(folder) => write!(
+                formatter,
+                "The folder {} isn't there any more.",
+                folder.display()
+            ),
+        }
+    }
+}
+
+impl Error for GitError {}

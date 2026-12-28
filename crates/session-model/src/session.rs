@@ -47,10 +47,11 @@ impl Session {
     }
 
     pub fn restore(saved: SavedSession) -> Self {
+        let undelivered = saved.never_delivered().cloned();
         let mut session = Self {
             history: History::restore(saved.first_loaded, saved.latest),
             requests: saved.requests,
-            undelivered: None,
+            undelivered,
             steps: OpenSteps::default(),
             background_tasks: 0,
             approvals: Vec::new(),
@@ -62,7 +63,10 @@ impl Session {
             saved_progress: saved.progress,
         };
         if session.saved_progress.activity == SavedActivity::Working {
-            session.history.push(Entry::CutOff);
+            session.history.push(match session.agent {
+                Some(_) => Entry::CutOff,
+                None => Entry::Stopped,
+            });
         }
         session
     }

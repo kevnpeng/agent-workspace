@@ -1,10 +1,9 @@
-use super::{activity, formatted_replies::FormattedReplies, in_column};
-use crate::theme::{self, TypographyExt};
-use gpui_kit::{
-    AnyElement, App, Div, ElementId, IntoElement, ParentElement, Pixels, SharedString, Styled,
-    base::{SelectableText, TestTextExt},
-    div, px,
+use super::{activity, formatted_replies::FormattedReplies};
+use crate::{
+    column::{in_column, text},
+    theme::{self, TypographyExt},
 };
+use gpui_kit::{AnyElement, App, Div, IntoElement, ParentElement, Pixels, Styled, div, px};
 use session_model::{Entry, Session};
 use std::sync::Arc;
 
@@ -51,11 +50,6 @@ pub fn row(
         .and_then(|earlier| session.entries().get(earlier));
     let answer = answer.pl(NUMBER_WIDTH).pt(space_between(earlier, entry));
     in_column(answer).into_any_element()
-}
-
-pub fn text(id: impl Into<ElementId>, text: &Arc<str>) -> impl IntoElement {
-    let text = SharedString::from(text.clone());
-    SelectableText::new(id, text.clone()).test_text(text)
 }
 
 fn needs_an_answer(session: &Session, request: usize) -> bool {

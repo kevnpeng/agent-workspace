@@ -1,4 +1,4 @@
-use crate::driver::{Folder, open_folder, send, start, wait_until_shown};
+use crate::driver::{Folder, open_project, send, start, wait_until_shown};
 use gpui_kit::TestAppContext;
 
 #[gpui_kit::test]
@@ -7,7 +7,7 @@ async fn clearing_and_compacting_keep_the_conversation_and_say_what_is_lost(
 ) {
     let folder = Folder::new("memory");
     let window = start(&folder, cx);
-    open_folder(window, &folder, cx);
+    open_project(window, &folder, cx);
 
     send("Say hello", window, cx);
     let hello = ["Say hello", "Hello."];
