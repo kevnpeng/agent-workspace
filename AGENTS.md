@@ -120,7 +120,8 @@ These limits fail the pull request:
 The code is the source of truth for anything already built. `DESIGN.md` and its mocks will be deleted once the interface is established.
 
 - Shared colours, type, spacing and radii live in `crates/app/src/theme.rs`. A size that only one component uses lives with that component.
-- Before you build a new screen, read `DESIGN.md` and look at the mocks it lists. Treat the mocks as examples of the rules. Where `DESIGN.md` leaves something open, decide it in the implementation.
+- Before you build a new screen, read `DESIGN.md` and look at the mocks it lists. Treat the mocks as examples of the rules.
+- If a change needs a pattern that neither the app nor a mock shows, such as a notice or an empty state, show the user a quick mock and wait for their choice. Do this even where `DESIGN.md` leaves it to implementation. Don't commit the mock. Decide smaller details yourself.
 - Add each value to the code with the first screen that uses it. Don't add new ones to `DESIGN.md`.
 
 ## Keep the docs accurate
