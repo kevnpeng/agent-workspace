@@ -54,11 +54,6 @@ colors:
   light-code-number: "#855200"
   light-code-function: "#2c5fcf"
 typography:
-  message:
-    fontFamily: Recursive Sans
-    fontSize: 15.5px
-    fontWeight: 600
-    lineHeight: 23px
   body:
     fontFamily: Recursive Sans
     fontSize: 15px
@@ -125,11 +120,11 @@ components:
     backgroundColor: "{colors.surface-selected}"
     textColor: "{colors.on-surface}"
     typography: "{typography.ui-strong}"
-  request:
-    backgroundColor: "{colors.surface-panel}"
+  sent-message:
+    backgroundColor: "{colors.surface-selected}"
     textColor: "{colors.on-surface}"
-    typography: "{typography.message}"
-    rounded: "{rounded.sm}"
+    typography: "{typography.body}"
+    rounded: "{rounded.md}"
   approval:
     backgroundColor: "{colors.primary-surface}"
     textColor: "{colors.on-surface}"
@@ -178,7 +173,7 @@ Five rules matter more than anything else here:
 The app has a dark and a light theme, and follows macOS. The colours are based on Atom One. Names without a prefix are the dark theme, and `light-` holds the light value for the same job.
 
 - **Primary** marks what is waiting on the user: an approval, a session to review, the button that answers a request. Don't use it for decoration, links, menus or ordinary buttons. Keywords in code are a similar purple, so "needs you" is never plain purple text.
-- **Surfaces** separate the areas: `surface-sidebar` for the title bar and sessions, `surface-panel` for checkpoints, the change map, file headers and the user's own requests, and `surface` for the conversation and code. `surface-raised` is for the message box, comments, buttons and menus, and `surface-selected` for selected and hovered rows.
+- **Surfaces** separate the areas: `surface-sidebar` for the title bar and sessions, `surface-panel` for checkpoints, the change map and file headers, and `surface` for the conversation and code. `surface-raised` is for the message box, comments, buttons and menus, and `surface-selected` for selected and hovered rows, and for messages the user sent.
 - **Text** has three levels. Use `on-surface` for titles and selected items, `on-surface-secondary` for reading text, and `on-surface-muted` for supporting details and undone checkpoints. On `surface-selected`, muted text is too faint, so use secondary.
 - **Failed** is for the word "failed". Stopped and denied stay muted, because the user chose those.
 - **Added and removed** each have three values: text, line background, and a stronger mark for the change map.
@@ -192,8 +187,7 @@ Text needs a contrast of at least 4.5:1 against what it sits on. Titles stay bel
 
 Recursive is a variable font, and GPUI can't set its axes. The app needs fixed files for the sans in regular and semibold, and the mono in regular.
 
-- **message:** what the user asked. It's bolder than the reply and sits on `surface-panel`, so past requests are easy to scan.
-- **body:** what the agent said.
+- **body:** what the user and the agent said, at the same size and weight.
 - **ui** and **ui-strong:** rows, buttons, menus, column titles.
 - **label:** status, times, group names, usage.
 - **micro:** file names in the change map only.
@@ -225,7 +219,7 @@ The app is flat. Depth comes from surface lightness and 1px lines. Only things t
 
 ## Shapes
 
-Use `sm` for buttons, rows, requests and statuses, and `md` for the message box, comments and menus. Columns and diffs have square corners.
+Use `sm` for buttons, rows and statuses, and `md` for sent messages, the message box, comments and menus. Columns and diffs have square corners.
 
 ## Voice & Content Strategy
 
@@ -239,6 +233,7 @@ Use `sm` for buttons, rows, requests and statuses, and `md` for the message box,
 - **Buttons:** one primary button at most in each request. Secondary buttons have a 1px `border` outline, and the quietest option is plain text.
 - **Lists:** the title is on the left and one short status is on the right. The status is `on-surface-muted`, a solid `primary` label when it needs the user, or `failed`.
 - **Checkpoints:** "Restore" replaces the line count when a row is hovered or focused. After a restore, the later checkpoints sit under "Undone" without their colours.
+- **Sent messages:** a filled bubble on the right, as wide as its text and at most 80% of the conversation. The agent's reply has no bubble and starts on the left, with the turn's number beside it. The side and the fill show who is speaking, so don't make sent messages bold or full width, or they read as headings.
 - **Approvals:** these sit on top of the message box, so the answer is where the user is already typing.
 - **Agent activity:** each step is one line with a verb, a target and a result. A running step shows how long it has taken. Files are links that show their changes.
 - **Changes:** a switch chooses between the checkpoint and the whole session. Each file can be reverted from its header. A comment says when the agent will get it.
@@ -275,5 +270,6 @@ Decide these while building:
 - Animation, keyboard shortcuts and exact menu items
 - Loading, empty and error states
 - Which columns give way when the window is narrow
+- How to fold a very long sent message, such as a pasted log
 - How to revert part of a file. The PRD requires it, but the mocks only revert whole files.
 - Where commit, push, pull request and CI status go. The PRD requires them, but no mock shows them yet.
