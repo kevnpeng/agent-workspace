@@ -95,8 +95,13 @@ fn a_last_session_that_cannot_be_read_says_so(
     folder.change_what_is_saved("UPDATE entry SET kind = 'song'");
 
     let window = start(&folder, after);
-    let problem = "Marimba couldn't open this session: the saved data is damaged (an entry has no known kind).";
-    assert_eq!(shown(window, after), [problem]);
+    let problem = [
+        "This session can't be opened",
+        "Its saved messages are damaged. Your other sessions still work.",
+        "Details: an entry has no known kind",
+        "Show worktree in Finder",
+    ];
+    assert_eq!(shown(window, after), problem);
 }
 
 #[gpui_kit::test]

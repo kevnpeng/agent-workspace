@@ -1,5 +1,6 @@
 use crate::{
     Places,
+    dead_end::DeadEnd,
     message_screen::message_screen,
     theme,
     title_bar::{self, title_bar},
@@ -7,8 +8,7 @@ use crate::{
 };
 use agent_core::{Opening, Project, Storage};
 use gpui_kit::{
-    App, AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString, Styled,
-    Window, div,
+    App, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Window, div,
 };
 use providers::Provider;
 use std::process;
@@ -16,7 +16,7 @@ use std::process;
 enum Startup {
     Opening,
     StoppingLeftoverAgents { agent_name: &'static str },
-    CannotOpen { reason: SharedString },
+    CannotOpen(DeadEnd),
     Open(Entity<Workspace>),
 }
 
@@ -53,14 +53,11 @@ impl Startup {
                         Ok(last_time) => Self::Open(cx.new(|cx| {
                             Workspace::new(provider, last_time, worktrees, project, window, cx)
                         })),
-                        Err(error) => {
-                            let file = sessions.display();
-                            let reason =
-                                format!("Marimba couldn't open your sessions in {file}: {error}.");
-                            Self::CannotOpen {
-                                reason: reason.into(),
-                            }
-                        }
+                        Err(error) => Self::CannotOpen(DeadEnd::no_sessions(
+                            &error,
+                            &sessions,
+                            provider.name(),
+                        )),
                     };
                     cx.notify();
                 })
@@ -73,13 +70,16 @@ impl Startup {
 
 impl Render for Startup {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let message = match self {
+        let screen = match self {
             Self::Open(workspace) => return workspace.clone().into_any_element(),
             Self::Opening => None,
             Self::StoppingLeftoverAgents { agent_name } => {
-                Some(format!("Stopping {agent_name} from last time\u{2026}").into())
+                let message = format!(
+                    "{agent_name} was still running when Marimba closed. Stopping it\u{2026}"
+                );
+                Some(message_screen(message.into()).into_any_element())
             }
-            Self::CannotOpen { reason } => Some(reason.clone()),
+            Self::CannotOpen(dead_end) => Some(dead_end.screen(cx).into_any_element()),
         };
         let palette = theme::palette(cx);
         div()
@@ -89,7 +89,7 @@ impl Render for Startup {
             .bg(palette.surface)
             .text_color(palette.on_surface_secondary)
             .child(title_bar(cx))
-            .children(message.map(message_screen))
+            .children(screen)
             .into_any_element()
     }
 }

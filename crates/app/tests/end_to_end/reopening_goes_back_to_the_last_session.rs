@@ -176,11 +176,32 @@ fn a_second_app_says_the_first_is_using_the_sessions(
     let folder = Folder::new("twice");
     start(&folder, first);
     let window = start(&folder, second);
-    let [problem] = &shown(window, second)[..] else {
-        panic!("only the problem should show");
-    };
-    assert!(problem.starts_with("Marimba couldn't open your sessions in /"));
-    assert!(problem.ends_with("sessions.sqlite: another Marimba is using them."));
+    let problem = [
+        "Marimba is already open",
+        "Another copy is using your sessions. Quit it, then open Marimba again.",
+    ];
+    assert_eq!(shown(window, second), problem);
+}
+
+#[gpui_kit::test]
+fn sessions_from_another_version_say_what_to_do(
+    before: &mut TestAppContext,
+    after: &mut TestAppContext,
+) {
+    let folder = Folder::new("another-version");
+    start(&folder, before);
+    quit(before);
+    folder.change_what_is_saved("PRAGMA user_version = 999");
+
+    let window = start(&folder, after);
+    let file = folder.sessions().display().to_string();
+    let problem = [
+        "A different version of Marimba saved your sessions",
+        "Open them with that version, or move the file elsewhere to start fresh.",
+        &file,
+        "Show file in Finder",
+    ];
+    assert_eq!(shown(window, after), problem);
 }
 
 fn wait_for_the_end_of(answer: &str, window: AnyWindowHandle, cx: &mut TestAppContext) {

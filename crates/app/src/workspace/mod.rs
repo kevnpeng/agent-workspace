@@ -6,8 +6,9 @@ mod switching;
 
 use crate::{
     conversation::Conversation,
+    dead_end::DeadEnd,
     menu::{self, NextSession, OpenProject, PreviousSession, StopTurn, ToggleSessions},
-    message_screen::{message_screen, project_screen},
+    message_screen::project_screen,
     new_session::NewSession,
     session_list::SessionList,
     storage_writer::{StorageWriter, Written},
@@ -61,7 +62,7 @@ enum Showing {
     Conversation(Entity<Conversation>),
     Unreadable {
         session: SessionSummary,
-        reason: SharedString,
+        why: DeadEnd,
     },
 }
 
@@ -232,7 +233,7 @@ impl Render for Workspace {
             Showing::NoProject => project_screen(self.provider.name(), cx).into_any_element(),
             Showing::NewSession(session) => session.clone().into_any_element(),
             Showing::Conversation(conversation) => conversation.clone().into_any_element(),
-            Showing::Unreadable { reason, .. } => message_screen(reason.clone()).into_any_element(),
+            Showing::Unreadable { why, .. } => why.screen(cx).into_any_element(),
         };
         div()
             .track_focus(&self.focus)

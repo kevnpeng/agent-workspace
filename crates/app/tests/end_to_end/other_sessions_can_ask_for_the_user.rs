@@ -133,12 +133,17 @@ async fn a_damaged_session_does_not_keep_the_others_closed(
     );
 
     let window = start(&folder, after);
-    let problem = "Marimba couldn't open this session: the saved data is damaged (an entry has no known kind).";
-    assert_eq!(shown(window, after), [problem]);
+    let problem = [
+        "This session can't be opened",
+        "Its saved messages are damaged. Your other sessions still work.",
+        "Details: an entry has no known kind",
+        "Show worktree in Finder",
+    ];
+    assert_eq!(shown(window, after), problem);
     click_session("Say hello 1", window, after);
     wait_until_shown(&["Say hello 1", "Hello."], window, after).await;
     click_session("Say hello 2", window, after);
-    wait_until_shown(&[problem], window, after).await;
+    wait_until_shown(&problem, window, after).await;
     press("ctrl-cmd-s", window, after);
     assert!(has_button("Show sessions", window, after));
     press("cmd-n", window, after);

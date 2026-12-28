@@ -7,7 +7,7 @@ use gpui_kit::{
     App, Div, IntoElement, ParentElement, Pixels, SharedString, Styled, base::TestTextExt, div, px,
 };
 
-const TEXT_WIDTH: Pixels = px(440.);
+pub const TEXT_WIDTH: Pixels = px(440.);
 
 pub fn project_screen(agent_name: &str, cx: &App) -> impl IntoElement {
     centred()
@@ -39,7 +39,7 @@ pub fn message_screen(message: SharedString) -> impl IntoElement {
     )
 }
 
-fn centred() -> Div {
+pub fn centred() -> Div {
     div()
         .flex()
         .flex_col()

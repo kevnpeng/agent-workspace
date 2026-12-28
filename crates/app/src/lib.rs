@@ -1,6 +1,7 @@
 mod button;
 mod column;
 mod conversation;
+mod dead_end;
 mod menu;
 mod message_box;
 mod message_screen;
