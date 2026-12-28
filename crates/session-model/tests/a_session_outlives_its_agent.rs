@@ -105,7 +105,7 @@ fn closing_in_the_middle_of_a_turn_says_it_was_stopped() {
         [Entry::Reply("Once upon".into()), Entry::Stopped]
     );
     let unsaved = session.take_unsaved().expect("nothing was saved yet");
-    assert!(!unsaved.progress.in_a_turn);
+    assert!(!unsaved.progress.is_working);
 }
 
 #[test]
@@ -127,7 +127,7 @@ fn only_what_changed_needs_saving() {
     session.apply(finished());
     let unsaved = session.take_unsaved().expect("the turn ended");
     assert!(unsaved.entries.is_empty());
-    assert!(!unsaved.progress.in_a_turn);
+    assert!(!unsaved.progress.is_working);
 
     session.apply(resumable());
     let unsaved = session.take_unsaved().expect("it can be resumed");
@@ -135,36 +135,43 @@ fn only_what_changed_needs_saving() {
 }
 
 #[test]
-fn the_agents_process_is_saved_until_it_is_known_to_have_stopped() {
+fn the_last_agents_process_stays_saved_after_it_stops() {
     let process = AgentProcess {
         id: 7,
         started_at: 70,
     };
-    let stopped: [(fn(&mut Session), _); 4] = [
-        (Session::agent_rested, None),
-        (|session| _ = session.apply(crashed()), None),
-        (|session| _ = session.apply(lost()), None),
-        (Session::close, Some(process)),
-    ];
-    for (stop, left) in stopped {
-        let mut session = answered();
-        session.take_unsaved();
-        session.agent_started(process);
-        let saved = |session: &mut Session| session.take_unsaved().map(|new| new.progress.agent);
-        assert_eq!(saved(&mut session), Some(Some(process)));
-        stop(&mut session);
-        let now = saved(&mut session).unwrap_or(Some(process));
-        assert_eq!(now, left);
-    }
+    let mut session = answered();
+    session.take_unsaved();
+    session.agent_started(process);
+    let unsaved = session.take_unsaved().expect("the agent started");
+    assert_eq!(unsaved.progress.agent, Some(process));
+
+    session.send("two".into()).expect("it is ready");
+    session.apply(crashed());
+    let unsaved = session.take_unsaved().expect("the agent crashed");
+    assert_eq!(unsaved.progress.agent, Some(process));
 }
 
 #[test]
-fn a_session_that_was_never_closed_says_its_turn_was_cut_off() {
-    for (in_a_turn, added) in [(false, vec![]), (true, vec![Entry::CutOff])] {
-        let mut session = Session::restore(saved(in_a_turn));
+fn background_work_counts_as_work_after_the_turn() {
+    let mut session = answered();
+    let mut is_working = |running| {
+        session.apply(Event::BackgroundTasks { running });
+        session
+            .take_unsaved()
+            .map(|unsaved| unsaved.progress.is_working)
+    };
+    assert_eq!(is_working(1), Some(true));
+    assert_eq!(is_working(0), Some(false));
+}
+
+#[test]
+fn a_session_that_was_never_closed_says_its_work_was_cut_off() {
+    for (is_working, added) in [(false, vec![]), (true, vec![Entry::CutOff])] {
+        let mut session = Session::restore(saved(is_working));
         assert!(!session.is_in_a_turn());
         assert_eq!(session.entries()[2..], added);
-        assert_eq!(session.take_unsaved().is_some(), in_a_turn);
+        assert_eq!(session.take_unsaved().is_some(), is_working);
     }
 }
 
@@ -251,11 +258,11 @@ fn a_restored_look_is_left_as_it_was() {
     assert_eq!(tries, expected);
 }
 
-fn saved(in_a_turn: bool) -> SavedSession {
+fn saved(is_working: bool) -> SavedSession {
     SavedSession {
         progress: Progress {
             resume_from: Some("agent-1".into()),
-            in_a_turn,
+            is_working,
             agent: None,
         },
         requests: 7,

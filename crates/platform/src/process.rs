@@ -8,7 +8,6 @@ use std::{
 
 const SIGTERM: i32 = 15;
 const BASIC_DETAILS: i32 = 3;
-const TIME_TO_CLEAN_UP: Duration = Duration::from_secs(10);
 const BETWEEN_LOOKS: Duration = Duration::from_millis(10);
 
 // https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/proc_info.h
@@ -59,12 +58,12 @@ pub fn started_at(process_id: u32) -> Option<u64> {
     Some(details.start_seconds * 1_000_000 + details.start_microseconds)
 }
 
-pub fn end(process_id: u32, started: u64) -> io::Result<()> {
+pub fn end(process_id: u32, started: u64, patience: Duration) -> io::Result<()> {
     let is_running = || started_at(process_id) == Some(started);
     if is_running() {
         terminate(process_id).ok();
     }
-    let deadline = Instant::now() + TIME_TO_CLEAN_UP;
+    let deadline = Instant::now() + patience;
     while is_running() {
         if Instant::now() > deadline {
             return Err(io::ErrorKind::TimedOut.into());

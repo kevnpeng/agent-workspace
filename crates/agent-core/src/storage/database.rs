@@ -1,6 +1,4 @@
-use super::{
-    ChangedSession, Changes, LastSession, SessionId, StorageError, entries, leftover_agents,
-};
+use super::{ChangedSession, Changes, LastSession, SessionId, StorageError, entries};
 use platform::folder;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use session_model::{Progress, SavedSession};
@@ -41,6 +39,7 @@ CREATE TABLE looked_at (
 ) STRICT;
 ";
 const AGENT_PROCESSES: &str = "
+ALTER TABLE session RENAME COLUMN in_a_turn TO is_working;
 ALTER TABLE session ADD COLUMN process_id INTEGER;
 ALTER TABLE session ADD COLUMN process_started_at INTEGER;
 ";
@@ -86,14 +85,13 @@ pub fn last_session(connection: &Connection) -> Result<Option<LastSession>, Stor
 
 pub fn load(connection: &Connection, id: SessionId) -> Result<SavedSession, StorageError> {
     let progress = connection.query_row(
-        "SELECT resume_from, in_a_turn, process_id, process_started_at
-         FROM session WHERE id = ?1",
+        "SELECT resume_from, is_working FROM session WHERE id = ?1",
         [id.0],
         |row| {
             Ok(Progress {
                 resume_from: row.get(0)?,
-                in_a_turn: row.get(1)?,
-                agent: leftover_agents::process(row)?,
+                is_working: row.get(1)?,
+                agent: None,
             })
         },
     )?;
@@ -125,17 +123,17 @@ fn save_session(
 ) -> Result<(), StorageError> {
     connection
         .prepare_cached(
-            "INSERT INTO session (id, folder, resume_from, in_a_turn,
+            "INSERT INTO session (id, folder, resume_from, is_working,
                                   process_id, process_started_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT (id) DO UPDATE SET resume_from = ?3, in_a_turn = ?4,
+             ON CONFLICT (id) DO UPDATE SET resume_from = ?3, is_working = ?4,
                                             process_id = ?5, process_started_at = ?6",
         )?
         .execute(params![
             id.0,
             folder::to_bytes(folder),
             unsaved.progress.resume_from,
-            unsaved.progress.in_a_turn,
+            unsaved.progress.is_working,
             unsaved.progress.agent.map(|agent| agent.id),
             unsaved.progress.agent.map(|agent| agent.started_at),
         ])?;

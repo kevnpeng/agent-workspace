@@ -55,11 +55,7 @@ impl Conversation {
             cx.spawn(async move |conversation, cx| {
                 cx.background_executor().timer(RESTS_AFTER).await;
                 conversation
-                    .update(cx, |conversation, cx| {
-                        conversation.agent = None;
-                        conversation.session.agent_rested();
-                        conversation.save(cx);
-                    })
+                    .update(cx, |conversation, _| conversation.agent = None)
                     .ok();
             })
         });

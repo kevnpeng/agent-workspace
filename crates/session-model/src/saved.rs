@@ -4,7 +4,7 @@ use alloc::{collections::BTreeMap, sync::Arc, vec::Vec};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Progress {
     pub resume_from: Option<Arc<str>>,
-    pub in_a_turn: bool,
+    pub is_working: bool,
     pub agent: Option<AgentProcess>,
 }
 

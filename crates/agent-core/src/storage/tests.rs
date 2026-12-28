@@ -14,7 +14,8 @@ impl File {
     }
 
     fn open(&self) -> Storage {
-        Storage::open(&self.0).expect("the file opens")
+        let opening = Storage::open(&self.0).expect("the file opens");
+        opening.end_leftover_agents().expect("no agent is left")
     }
 }
 
@@ -145,11 +146,8 @@ fn a_changed_entry_replaces_the_earlier_one() {
     let newer = look(&["a", "b", "c"]);
     let progress = Progress {
         resume_from: Some("agent-1".into()),
-        in_a_turn: true,
-        agent: Some(AgentProcess {
-            id: u32::MAX,
-            started_at: u64::from(u32::MAX) + 1,
-        }),
+        is_working: true,
+        agent: None,
     };
     storage.change_session(
         id,
@@ -248,22 +246,21 @@ fn only_one_app_uses_the_file_at_a_time() {
 }
 
 #[test]
-fn an_agent_that_is_gone_is_forgotten() {
-    let file = File::new("gone");
-    let storage = file.open();
-    let id = storage.new_session();
-    let mut saved = unsaved(vec![request(1)]);
-    saved.progress.agent = Some(AgentProcess {
-        id: process::id(),
-        started_at: 0,
-    });
-    storage.change_session(id, Path::new("/code"), saved);
-    storage.write().expect("the session is saved");
-    drop(storage);
+fn only_an_agent_that_is_still_running_is_left_over() {
+    let id = process::id();
+    let now = platform::started_at(id).expect("this test is running");
+    for (started_at, is_left_over) in [(now, true), (now - 1, false)] {
+        let file = File::new(&format!("agent-from-{started_at}"));
+        let storage = file.open();
+        let mut saved = unsaved(vec![request(1)]);
+        saved.progress.agent = Some(AgentProcess { id, started_at });
+        storage.change_session(storage.new_session(), Path::new("/code"), saved);
+        storage.write().expect("the session is saved");
+        drop(storage);
 
-    let saved = file.open().load(id).expect("the session loads");
-    assert_eq!(saved.progress, Progress::default());
-    assert_eq!(saved.latest, [request(1)]);
+        let opening = Storage::open(&file.0).expect("the file opens");
+        assert_eq!(opening.has_leftover_agents(), is_left_over);
+    }
 }
 
 #[test]
@@ -295,7 +292,7 @@ fn sessions_from_the_first_version_go_on() {
         assert_eq!(saved.latest, [request(1)]);
         let progress = Progress {
             resume_from: Some("agent-1".into()),
-            in_a_turn: true,
+            is_working: true,
             agent: None,
         };
         assert_eq!(saved.progress, progress);

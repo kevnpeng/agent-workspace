@@ -40,7 +40,7 @@ pub fn row(
         Entry::Stopped => activity::labelled("Stopped"),
         Entry::CutOff => {
             let reason = format!(
-                "Marimba closed before this turn ended, so {agent_name} may have carried on until you reopened Marimba."
+                "Marimba closed while {agent_name} was still working. It may have carried on until you reopened Marimba."
             );
             explained("Cut off", position, &reason.into())
         }

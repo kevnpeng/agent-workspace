@@ -1,30 +1,96 @@
-use super::StorageError;
-use rusqlite::{Connection, Row};
+use super::{Storage, StorageError, database};
+use rusqlite::Connection;
 use session_model::AgentProcess;
+use std::{path::Path, time::Duration};
 
-pub fn end(connection: &Connection) -> Result<(), StorageError> {
-    let mut select = connection.prepare(
-        "SELECT process_id, process_started_at FROM session WHERE process_id IS NOT NULL",
-    )?;
-    let mut rows = select.query([])?;
-    while let Some(row) = rows.next()? {
-        if let Some(AgentProcess { id, started_at }) = process(row)? {
-            platform::end(id, started_at)
-                .map_err(|_| StorageError::InUseByAgent { process_id: id })?;
-        }
-    }
-    connection.execute(
-        "UPDATE session SET process_id = NULL, process_started_at = NULL
-         WHERE process_id IS NOT NULL",
-        [],
-    )?;
-    Ok(())
+const TIME_TO_CLEAN_UP: Duration = Duration::from_secs(10);
+
+pub struct Opening {
+    storage: Storage,
+    leftover_agents: Vec<AgentProcess>,
 }
 
-pub fn process(row: &Row<'_>) -> rusqlite::Result<Option<AgentProcess>> {
-    let id: Option<u32> = row.get("process_id")?;
-    let started_at: Option<u64> = row.get("process_started_at")?;
-    Ok(id
-        .zip(started_at)
-        .map(|(id, started_at)| AgentProcess { id, started_at }))
+impl Opening {
+    pub fn start(file: &Path) -> Result<Self, StorageError> {
+        let connection = database::open(file)?;
+        Ok(Self {
+            leftover_agents: still_running(&connection)?,
+            storage: Storage::new(connection)?,
+        })
+    }
+
+    pub fn has_leftover_agents(&self) -> bool {
+        !self.leftover_agents.is_empty()
+    }
+
+    pub fn end_leftover_agents(self) -> Result<Storage, StorageError> {
+        self.leftover_agents
+            .iter()
+            .try_for_each(|agent| end(agent, TIME_TO_CLEAN_UP))?;
+        Ok(self.storage)
+    }
+}
+
+fn still_running(connection: &Connection) -> Result<Vec<AgentProcess>, StorageError> {
+    let mut select = connection.prepare(
+        "SELECT process_id, process_started_at FROM session
+         WHERE process_id IS NOT NULL AND process_started_at IS NOT NULL",
+    )?;
+    let last_agents = select.query_map([], |row| {
+        Ok(AgentProcess {
+            id: row.get(0)?,
+            started_at: row.get(1)?,
+        })
+    })?;
+    let mut running = Vec::new();
+    for agent in last_agents {
+        let agent = agent?;
+        if platform::started_at(agent.id) == Some(agent.started_at) {
+            running.push(agent);
+        }
+    }
+    Ok(running)
+}
+
+fn end(agent: &AgentProcess, patience: Duration) -> Result<(), StorageError> {
+    platform::end(agent.id, agent.started_at, patience).map_err(|_| StorageError::InUseByAgent {
+        process_id: agent.id,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        io::{BufRead, BufReader},
+        process::{Command, Stdio},
+    };
+
+    const TOO_SHORT: Duration = Duration::from_millis(50);
+
+    #[test]
+    fn an_agent_that_refuses_to_end_is_named() {
+        let mut process = Command::new("sh")
+            .args([
+                "-c",
+                "trap '' TERM; echo ready; while :; do sleep 0.01; done",
+            ])
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("the shell starts");
+        BufReader::new(process.stdout.as_mut().expect("the output is piped"))
+            .read_line(&mut String::new())
+            .expect("the shell says it's ready");
+        let id = process.id();
+        let started_at = platform::started_at(id).expect("it is running");
+
+        let ended = end(&AgentProcess { id, started_at }, TOO_SHORT);
+        let is_running = process.try_wait().expect("it is our process").is_none();
+        process.kill().expect("it is our process");
+        process.wait().expect("it ends");
+        assert!(is_running);
+        assert!(
+            matches!(ended, Err(StorageError::InUseByAgent { process_id }) if process_id == id)
+        );
+    }
 }

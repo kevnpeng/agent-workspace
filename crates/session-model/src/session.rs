@@ -58,7 +58,7 @@ impl Session {
             status: Status::Ready,
             saved_progress: saved.progress,
         };
-        if session.saved_progress.in_a_turn {
+        if session.saved_progress.is_working {
             session.history.push(Entry::CutOff);
         }
         session
@@ -145,10 +145,6 @@ impl Session {
         self.agent = Some(agent);
     }
 
-    pub fn agent_rested(&mut self) {
-        self.agent = None;
-    }
-
     pub fn close(&mut self) {
         let was_in_a_turn = self.is_in_a_turn();
         self.stop_everything();
@@ -169,7 +165,7 @@ impl Session {
         let entries = self.history.take_unsaved();
         let progress = Progress {
             resume_from: self.resume_from.clone(),
-            in_a_turn: self.is_in_a_turn(),
+            is_working: !self.is_idle(),
             agent: self.agent,
         };
         if entries.is_empty() && progress == self.saved_progress {
@@ -305,7 +301,6 @@ impl Session {
     }
 
     fn lose_the_agent(&mut self, reason: Arc<str>) -> usize {
-        self.agent = None;
         let lost_work = !self.is_idle();
         let first_changed = self.stop_everything();
         if lost_work {
