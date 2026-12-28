@@ -3,22 +3,24 @@ use crate::{
     button,
     menu::NewSession,
     session_list::{self, Row},
-    theme::{self, TypographyExt},
+    theme::{self, Palette, TypographyExt},
 };
 use agent_core::{SessionId, SessionSummary};
 use gpui_kit::{
-    AnyElement, Context, Div, InteractiveElement, IntoElement, ParentElement, Pixels,
+    AnyElement, App, Context, Div, InteractiveElement, IntoElement, ParentElement, Pixels,
     ScrollStrategy, SharedString, Styled,
     base::{Button, TestTextExt},
     div,
     prelude::FluentBuilder,
     px, uniform_list,
 };
+use session_model::Activity;
 use std::ops::Range;
 
-const WIDTH: Pixels = px(240.);
+const WIDTH: Pixels = px(280.);
 const HEADER_HEIGHT: Pixels = px(40.);
-const ROW_HEIGHT: Pixels = px(30.);
+const ROW_HEIGHT: Pixels = px(32.);
+const STATUS_HEIGHT: Pixels = px(20.);
 const PLUS_SIZE: Pixels = px(11.);
 const PLUS_LINE: Pixels = px(1.);
 const ROWS_KEPT_ABOVE: usize = 1;
@@ -48,7 +50,7 @@ impl Workspace {
                 let sessions = &workspace.sessions;
                 let rows = sessions.rows().skip(drawn.start).take(drawn.len());
                 rows.map(|row| match row {
-                    Row::Project(shown) => project(sessions.label(shown)).into_any_element(),
+                    Row::Project(shown) => project(sessions.label(shown), cx).into_any_element(),
                     Row::Session(summary) => session(
                         summary,
                         &sessions.label(&summary.worktree.project),
@@ -60,14 +62,16 @@ impl Workspace {
             }),
         )
         .track_scroll(&self.session_rows);
+        let palette = theme::palette(cx);
         div()
             .id("sessions-column")
             .flex()
             .flex_col()
             .flex_none()
             .w(WIDTH)
+            .bg(palette.surface_sidebar)
             .border_r_1()
-            .border_color(theme::LINE)
+            .border_color(palette.line)
             .typography(theme::UI)
             .child(
                 div()
@@ -79,18 +83,19 @@ impl Workspace {
                     .pl(theme::SPACING_MD)
                     .pr(theme::SPACING_SM)
                     .typography(theme::UI_STRONG)
-                    .text_color(theme::ON_SURFACE)
+                    .text_color(palette.on_surface)
                     .child(div().child("Sessions").test_text("Sessions"))
-                    .when(has_project, |header| header.child(add_button())),
+                    .when(has_project, |header| header.child(add_button(cx))),
             )
             .child(rows.flex_1().min_h_0())
     }
 }
 
-fn add_button() -> Button {
-    let line = || div().absolute().bg(theme::ON_SURFACE_SECONDARY);
+fn add_button(cx: &App) -> Button {
+    let palette = theme::palette(cx);
+    let line = || div().absolute().bg(palette.on_surface_secondary);
     let middle = (PLUS_SIZE - PLUS_LINE) / 2.;
-    button::icon("new-session", "New session")
+    button::icon("new-session", "New session", cx)
         .child(
             div()
                 .relative()
@@ -103,7 +108,8 @@ fn add_button() -> Button {
         }))
 }
 
-fn project(name: SharedString) -> Div {
+fn project(name: SharedString, cx: &App) -> Div {
+    let palette = theme::palette(cx);
     div()
         .flex()
         .items_end()
@@ -111,7 +117,8 @@ fn project(name: SharedString) -> Div {
         .h(ROW_HEIGHT)
         .pb_0p5()
         .px(theme::SPACING_MD)
-        .text_color(theme::ON_SURFACE_MUTED)
+        .typography(theme::LABEL)
+        .text_color(palette.on_surface_muted)
         .child(div().truncate().child(name.clone()).test_text(name))
 }
 
@@ -121,15 +128,11 @@ fn session(
     shown: Option<SessionId>,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
+    let palette = theme::palette(cx);
     let id = summary.id;
     let is_shown = shown == Some(id);
     let title = SharedString::from(summary.title.clone());
     let label = session_list::status(summary);
-    let label_colour = if summary.activity.needs_user() {
-        theme::PRIMARY
-    } else {
-        theme::ON_SURFACE_MUTED
-    };
     let spoken = if is_shown {
         format!("{title}, {project}, {label}, open")
     } else {
@@ -146,12 +149,12 @@ fn session(
         .h(ROW_HEIGHT)
         .px(theme::SPACING_SM)
         .rounded(theme::ROUNDED_SM)
-        .hover(|style| style.bg(theme::SURFACE_SELECTED))
-        .focus_visible(|style| style.border_1().border_color(theme::ON_SURFACE))
+        .hover(move |style| style.bg(palette.surface_selected))
+        .focus_visible(move |style| style.border_1().border_color(palette.on_surface))
         .when(is_shown, |row| {
-            row.bg(theme::SURFACE_SELECTED)
+            row.bg(palette.surface_selected)
                 .typography(theme::UI_STRONG)
-                .text_color(theme::ON_SURFACE)
+                .text_color(palette.on_surface)
         })
         .child(
             div()
@@ -161,14 +164,24 @@ fn session(
                 .child(title.clone())
                 .test_text(title),
         )
-        .child(
-            div()
-                .flex_none()
-                .typography(theme::UI)
-                .text_color(label_colour)
-                .child(label.clone())
-                .test_text(label),
-        )
+        .child(status(summary.activity, label, is_shown, palette))
         .on_click(go_there);
     div().px(theme::SPACING_SM).child(row).into_any_element()
+}
+
+fn status(activity: Activity, label: SharedString, is_shown: bool, palette: Palette) -> Div {
+    let status = div().flex_none().typography(theme::LABEL);
+    let status = match activity {
+        Activity::NeedsApproval | Activity::NeedsReview => status
+            .h(STATUS_HEIGHT)
+            .px_2()
+            .rounded(theme::ROUNDED_SM)
+            .bg(palette.primary)
+            .text_color(palette.on_primary),
+        Activity::Working | Activity::Quiet if is_shown => {
+            status.text_color(palette.on_surface_secondary)
+        }
+        Activity::Working | Activity::Quiet => status.text_color(palette.on_surface_muted),
+    };
+    status.child(div().child(label.clone()).test_text(label))
 }

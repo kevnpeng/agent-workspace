@@ -104,7 +104,7 @@ impl App {
     }
 }
 
-pub fn drive() -> Result<(), String> {
+pub fn drive(appearance: &str) -> Result<(), String> {
     cargo(&[
         "build",
         "--quiet",
@@ -124,6 +124,7 @@ pub fn drive() -> Result<(), String> {
         .env("PATH", programs)
         .env("GPUI_KIT_DRIVER", "stdin")
         .env("GPUI_KIT_DRIVER_SIZE", WINDOW_SIZE)
+        .env("MARIMBA_APPEARANCE", appearance)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

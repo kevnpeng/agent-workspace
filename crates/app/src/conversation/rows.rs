@@ -1,16 +1,19 @@
 use super::{activity, formatted_replies::FormattedReplies};
 use crate::{
     column::{in_column, text},
-    theme::{self, TypographyExt},
+    theme::{self, Palette, TypographyExt},
 };
-use gpui_kit::{AnyElement, App, Div, IntoElement, ParentElement, Pixels, Styled, div, px};
+use gpui_kit::{
+    AnyElement, App, Div, IntoElement, ParentElement, Pixels, Rgba, Styled, div, px, relative,
+};
 use session_model::{Entry, Session};
 use std::sync::Arc;
 
-const NUMBER_WIDTH: Pixels = px(44.);
-const TURN_SPACING: Pixels = px(20.);
+const NUMBER_WIDTH: Pixels = px(34.);
+const TURN_SPACING: Pixels = px(28.);
 const ENTRY_SPACING: Pixels = px(12.);
-const STEP_SPACING: Pixels = px(3.);
+const STEP_SPACING: Pixels = px(5.);
+const WIDEST_REQUEST: f32 = 0.8;
 
 pub fn count(session: &Session) -> usize {
     session.entries().len() + 1
@@ -23,75 +26,101 @@ pub fn row(
     index: usize,
     cx: &mut App,
 ) -> AnyElement {
+    let palette = theme::palette(cx);
+    let earlier = index
+        .checked_sub(1)
+        .and_then(|earlier| session.entries().get(earlier));
     let Some(entry) = session.entries().get(index) else {
-        return end(session).into_any_element();
+        return end(session, earlier, palette).into_any_element();
     };
     let position = session.first_loaded() + index;
     let answer = match entry {
         Entry::Request { number, text } => {
-            return request(*number, text, needs_an_answer(session, index)).into_any_element();
+            return request(*number, text, palette).into_any_element();
         }
         Entry::Writing(written) => reply(replies.show(position, written, cx)),
         Entry::Reply(finished) => reply(replies.show(position, finished, cx)),
-        Entry::Look(look) => activity::look(look),
-        Entry::Step(step) => activity::step(step),
-        Entry::MemoryChange(change) => activity::memory_change(*change, agent_name),
-        Entry::Stopped => activity::labelled("Stopped"),
+        Entry::Look(look) => activity::look(look, palette),
+        Entry::Step(step) => activity::step(step, palette),
+        Entry::MemoryChange(change) => activity::memory_change(*change, agent_name, palette),
+        Entry::Stopped => activity::labelled("Stopped", palette.on_surface_muted),
         Entry::CutOff => {
             let reason = format!(
                 "Marimba closed while {agent_name} was still working. It may have carried on until you reopened Marimba."
             );
-            explained("Cut off", position, &reason.into())
+            explained(
+                "Cut off",
+                palette.on_surface_muted,
+                position,
+                &reason.into(),
+            )
         }
-        Entry::Failure(reason) => explained("Failed", position, reason),
+        Entry::Failure(reason) => explained("Failed", palette.failed, position, reason),
     };
-    let earlier = index
-        .checked_sub(1)
-        .and_then(|earlier| session.entries().get(earlier));
-    let answer = answer.pl(NUMBER_WIDTH).pt(space_between(earlier, entry));
-    in_column(answer).into_any_element()
+    let answer = beside_the_number(earlier, first_line(entry), answer, palette);
+    in_column(answer.pt(space_between(earlier, entry))).into_any_element()
 }
 
-fn needs_an_answer(session: &Session, request: usize) -> bool {
-    let mut later = session.entries().iter().skip(request + 1);
-    !session.approvals().is_empty() && !later.any(|entry| matches!(entry, Entry::Request { .. }))
+fn request(number: usize, request: &Arc<str>, palette: Palette) -> Div {
+    let bubble = div()
+        .max_w(relative(WIDEST_REQUEST))
+        .min_w_0()
+        .px_3p5()
+        .py_2()
+        .rounded(theme::ROUNDED_MD)
+        .bg(palette.surface_selected)
+        .typography(theme::BODY)
+        .text_color(palette.on_surface)
+        .child(text(("request", number), request));
+    in_column(div().flex().justify_end().pt(TURN_SPACING).child(bubble))
 }
 
-fn request(number: usize, request: &Arc<str>, needs_an_answer: bool) -> Div {
-    let number_colour = if needs_an_answer {
-        theme::PRIMARY
-    } else {
-        theme::ON_SURFACE_MUTED
-    };
-    let row = div()
+fn beside_the_number(
+    earlier: Option<&Entry>,
+    first_line: Pixels,
+    answer: Div,
+    palette: Palette,
+) -> Div {
+    let number = earlier.and_then(|earlier| match earlier {
+        Entry::Request { number, .. } => Some(number.to_string()),
+        Entry::Writing(_)
+        | Entry::Reply(_)
+        | Entry::Look(_)
+        | Entry::Step(_)
+        | Entry::MemoryChange(_)
+        | Entry::Stopped
+        | Entry::CutOff
+        | Entry::Failure(_) => None,
+    });
+    div()
         .flex()
-        .pt(TURN_SPACING)
         .child(
             div()
                 .flex_none()
                 .w(NUMBER_WIDTH)
                 .typography(theme::UI)
-                .line_height(px(24.))
-                .text_color(number_colour)
-                .child(number.to_string()),
+                .line_height(first_line)
+                .text_color(palette.on_surface_muted)
+                .children(number),
         )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .typography(theme::MESSAGE)
-                .text_color(theme::ON_SURFACE)
-                .child(text(("request", number), request)),
-        );
-    if number == 1 {
-        in_column(row)
-    } else {
-        in_column(row.border_t_1().border_color(theme::LINE)).pt(TURN_SPACING)
+        .child(answer.flex_1().min_w_0())
+}
+
+fn first_line(entry: &Entry) -> Pixels {
+    match entry {
+        Entry::Writing(_) | Entry::Reply(_) => theme::BODY.line_height,
+        Entry::Request { .. }
+        | Entry::Look(_)
+        | Entry::Step(_)
+        | Entry::MemoryChange(_)
+        | Entry::Stopped
+        | Entry::CutOff
+        | Entry::Failure(_) => theme::UI.line_height,
     }
 }
 
-fn explained(label: &'static str, position: usize, reason: &Arc<str>) -> Div {
-    activity::labelled(label).child(
+fn explained(label: &'static str, colour: Rgba, position: usize, reason: &Arc<str>) -> Div {
+    activity::labelled(label, colour).child(
         div()
             .flex_1()
             .min_w_0()
@@ -103,13 +132,17 @@ fn reply(text: impl IntoElement) -> Div {
     div().typography(theme::BODY).child(text)
 }
 
-fn end(session: &Session) -> Div {
-    let end = div().pb(TURN_SPACING);
+fn end(session: &Session, last: Option<&Entry>, palette: Palette) -> Div {
+    let end = div().pb(theme::SPACING_LG);
     in_column(
         if session.is_in_a_turn() && session.approvals().is_empty() {
-            end.pl(NUMBER_WIDTH)
-                .pt(ENTRY_SPACING)
-                .child(activity::labelled("Working"))
+            let working = activity::labelled("Working", palette.on_surface_muted);
+            end.pt(ENTRY_SPACING).child(beside_the_number(
+                last,
+                theme::UI.line_height,
+                working,
+                palette,
+            ))
         } else {
             end
         },

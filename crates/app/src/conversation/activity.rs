@@ -1,11 +1,13 @@
-use crate::theme::{self, TypographyExt};
-use gpui_kit::{Div, ParentElement, Pixels, SharedString, Styled, base::TestTextExt, div, px};
+use crate::theme::{self, Palette, TypographyExt};
+use gpui_kit::{
+    Div, IntoElement, ParentElement, Pixels, Rgba, SharedString, Styled, base::TestTextExt, div, px,
+};
 use session_model::{
     ChangeKind, FileChange, Look, LookState, MemoryChange, Problem, Step, StepResult, StepState,
     Work,
 };
 
-const VERB_WIDTH: Pixels = px(74.);
+const VERB_WIDTH: Pixels = px(78.);
 const RESULT_UNKNOWN: &str = "result unknown";
 
 enum Subject {
@@ -16,10 +18,11 @@ enum Subject {
 enum Remark {
     Nothing,
     Word(SharedString),
+    Failed(SharedString),
     Lines { added: usize, removed: usize },
 }
 
-pub fn look(look: &Look) -> Div {
+pub fn look(look: &Look, palette: Palette) -> Div {
     let (files, patterns) = (look.files(), look.patterns());
     let targets = files.len() + patterns.len();
     let state = look.state();
@@ -51,19 +54,25 @@ pub fn look(look: &Look) -> Div {
                 Problem::Unknown => "unknown",
                 Problem::Mixed => "unfinished",
             };
-            Remark::Word(if targets > 1 {
+            let word = if targets > 1 {
                 format!("{unfinished} {word}").into()
             } else if problem == Problem::Unknown {
                 RESULT_UNKNOWN.into()
             } else {
                 word.into()
-            })
+            };
+            match problem {
+                Problem::Failed => Remark::Failed(word),
+                Problem::Denied | Problem::Stopped | Problem::Unknown | Problem::Mixed => {
+                    Remark::Word(word)
+                }
+            }
         }
     };
-    line(verb, subject, remark)
+    line(verb, subject, remark, palette)
 }
 
-pub fn step(Step { work, state }: &Step) -> Div {
+pub fn step(Step { work, state }: &Step, palette: Palette) -> Div {
     let Verbs {
         doing,
         did,
@@ -74,13 +83,13 @@ pub fn step(Step { work, state }: &Step) -> Div {
         StepState::Running => (doing, if_delegated(work, "running")),
         StepState::Waiting => (asked, Remark::Word("waiting".into())),
         StepState::Ended(StepResult::Done) => (did, if_delegated(work, "done")),
-        StepState::Ended(StepResult::Changed(change)) => return changed(change),
+        StepState::Ended(StepResult::Changed(change)) => return changed(change, palette),
         StepState::Ended(StepResult::Denied) => (asked, Remark::Word("denied".into())),
-        StepState::Ended(StepResult::Failed) => (tried, Remark::Word("failed".into())),
+        StepState::Ended(StepResult::Failed) => (tried, Remark::Failed("failed".into())),
         StepState::Ended(StepResult::Stopped) => (asked, Remark::Word("stopped".into())),
         StepState::Ended(StepResult::Unknown) => (asked, Remark::Word(RESULT_UNKNOWN.into())),
     };
-    line(verb, subject(work), remark)
+    line(verb, subject(work), remark, palette)
 }
 
 fn if_delegated(work: &Work, word: &'static str) -> Remark {
@@ -91,7 +100,7 @@ fn if_delegated(work: &Work, word: &'static str) -> Remark {
     }
 }
 
-pub fn memory_change(change: MemoryChange, agent_name: &str) -> Div {
+pub fn memory_change(change: MemoryChange, agent_name: &str, palette: Palette) -> Div {
     let (verb, consequence) = match change {
         MemoryChange::Cleared => (
             "Cleared",
@@ -102,15 +111,15 @@ pub fn memory_change(change: MemoryChange, agent_name: &str) -> Div {
             format!("{agent_name} now works from a summary of what's above this line"),
         ),
     };
-    line(verb, words(consequence), Remark::Nothing)
+    line(verb, words(consequence), Remark::Nothing, palette)
 }
 
-pub fn labelled(label: &'static str) -> Div {
-    div().flex().typography(theme::UI).child(
+pub fn labelled(label: &'static str, colour: Rgba) -> Div {
+    div().flex().gap_2().typography(theme::UI).child(
         div()
             .flex_none()
             .w(VERB_WIDTH)
-            .text_color(theme::ON_SURFACE_MUTED)
+            .text_color(colour)
             .child(div().child(label).test_text(label)),
     )
 }
@@ -149,7 +158,7 @@ fn subject(work: &Work) -> Subject {
     }
 }
 
-fn changed(change: &FileChange) -> Div {
+fn changed(change: &FileChange, palette: Palette) -> Div {
     let verb = match change.kind {
         ChangeKind::Created => "Created",
         ChangeKind::Edited => "Edited",
@@ -158,12 +167,12 @@ fn changed(change: &FileChange) -> Div {
         added: change.added,
         removed: change.removed,
     };
-    line(verb, code(&change.file), remark)
+    line(verb, code(&change.file), remark, palette)
 }
 
-fn line(verb: &'static str, subject: Subject, remark: Remark) -> Div {
+fn line(verb: &'static str, subject: Subject, remark: Remark, palette: Palette) -> Div {
     let subject_area = div().flex_1().min_w_0().truncate();
-    let line = labelled(verb).gap_2().child(match subject {
+    let line = labelled(verb, palette.on_surface_muted).child(match subject {
         Subject::Code(text) => subject_area
             .typography(theme::CODE)
             .child(text.clone())
@@ -175,17 +184,25 @@ fn line(verb: &'static str, subject: Subject, remark: Remark) -> Div {
         Remark::Word(word) => line.child(
             div()
                 .flex_none()
-                .text_color(theme::ON_SURFACE_MUTED)
+                .text_color(palette.on_surface_muted)
+                .child(word.clone())
+                .test_text(word),
+        ),
+        Remark::Failed(word) => line.child(
+            div()
+                .flex_none()
+                .typography(theme::UI_STRONG)
+                .text_color(palette.failed)
                 .child(word.clone())
                 .test_text(word),
         ),
         Remark::Lines { added, removed } => line
-            .children((added > 0).then(|| lines(format!("+{added}"), theme::ADDED)))
-            .children((removed > 0).then(|| lines(format!("−{removed}"), theme::REMOVED))),
+            .children((added > 0).then(|| lines(format!("+{added}"), palette.added)))
+            .children((removed > 0).then(|| lines(format!("−{removed}"), palette.removed))),
     }
 }
 
-fn lines(amount: String, colour: gpui_kit::Rgba) -> impl gpui_kit::IntoElement {
+fn lines(amount: String, colour: Rgba) -> impl IntoElement {
     div()
         .flex_none()
         .typography(theme::CODE)

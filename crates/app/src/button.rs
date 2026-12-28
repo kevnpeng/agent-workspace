@@ -8,32 +8,37 @@ use gpui_kit::{
 
 pub const HEIGHT: Pixels = px(30.);
 
-pub fn primary(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
+pub fn primary(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &App) -> Button {
+    let palette = theme::palette(cx);
     labelled(id, label)
-        .bg(theme::PRIMARY)
+        .bg(palette.primary)
         .typography(theme::UI_STRONG)
-        .text_color(theme::ON_PRIMARY)
-        .hover(|style| style.opacity(0.9))
-        .focus_visible(|style| style.border_1().border_color(theme::ON_SURFACE))
+        .text_color(palette.on_primary)
+        .hover(move |style| style.opacity(0.9))
+        .focus_visible(move |style| style.border_1().border_color(palette.on_surface))
 }
 
-pub fn secondary(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
+pub fn secondary(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &App) -> Button {
+    let palette = theme::palette(cx);
     labelled(id, label)
+        .bg(palette.surface_raised)
         .border_1()
-        .border_color(theme::BORDER)
-        .text_color(theme::ON_SURFACE)
-        .hover(|style| style.bg(theme::SURFACE_SELECTED))
-        .focus_visible(|style| style.border_color(theme::ON_SURFACE))
+        .border_color(palette.border)
+        .text_color(palette.on_surface)
+        .hover(move |style| style.bg(palette.surface_selected))
+        .focus_visible(move |style| style.border_color(palette.on_surface))
 }
 
-pub fn quiet(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
+pub fn quiet(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &App) -> Button {
+    let palette = theme::palette(cx);
     labelled(id, label)
-        .text_color(theme::ON_SURFACE_SECONDARY)
-        .hover(|style| style.text_color(theme::ON_SURFACE))
-        .focus_visible(|style| style.border_1().border_color(theme::ON_SURFACE))
+        .text_color(palette.on_surface_secondary)
+        .hover(move |style| style.text_color(palette.on_surface))
+        .focus_visible(move |style| style.border_1().border_color(palette.on_surface))
 }
 
-pub fn icon(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
+pub fn icon(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &App) -> Button {
+    let palette = theme::palette(cx);
     Button::new(id)
         .accessibility_label(label)
         .flex()
@@ -42,8 +47,8 @@ pub fn icon(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button 
         .justify_center()
         .size(HEIGHT)
         .rounded(theme::ROUNDED_SM)
-        .hover(|style| style.bg(theme::BORDER))
-        .focus_visible(|style| style.border_1().border_color(theme::ON_SURFACE))
+        .hover(move |style| style.bg(palette.border))
+        .focus_visible(move |style| style.border_1().border_color(palette.on_surface))
 }
 
 pub fn first_click(

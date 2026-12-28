@@ -86,6 +86,7 @@ screenshot ./target/after.png
 END
 ```
 
+- The app is dark. Use `cargo xtask drive light` for the light theme.
 - `until` waits for a button or field to appear. Use it instead of `wait`, which can take the picture too early.
 - `touch` creates a file in the project. The fake CLI holds some turns open until one exists.
 - `find role:button` lists the buttons on screen. The other commands are in `src/driver/command.rs` in the `gpui-kit` crate.

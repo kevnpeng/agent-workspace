@@ -3,7 +3,7 @@ mod wording;
 
 use crate::{
     button, column,
-    theme::{self, TypographyExt},
+    theme::{self, Palette, TypographyExt},
 };
 use gpui_kit::{
     App, Div, InteractiveElement, IntoElement, ParentElement, Pixels, ScrollHandle, SharedString,
@@ -19,6 +19,7 @@ const LONGEST_NAMED_IN_THE_QUESTION: usize = 80;
 const MOST_CHARACTERS: usize = 20_000;
 const TALLEST_CODE: Pixels = px(240.);
 const TALLEST_NOTE: Pixels = px(60.);
+const INNER_CORNER: Pixels = px(7.);
 
 enum BlockLook {
     Code,
@@ -32,14 +33,15 @@ pub fn approval(
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
+    let palette = theme::palette(cx);
     let (verb, subject) = wording::question(&approval.action);
     let subject = visible(subject, MOST_CHARACTERS);
     let fits_in_the_question = subject.text.lines().count() == 1
         && subject.text.chars().count() <= LONGEST_NAMED_IN_THE_QUESTION;
     let question = if fits_in_the_question {
-        question(verb, Some(subject.text.clone()))
+        question(verb, Some(subject.text.clone()), palette)
     } else {
-        question(verb, None)
+        question(verb, None, palette)
     };
     let asked = [
         (!fits_in_the_question).then_some(subject),
@@ -83,32 +85,36 @@ pub fn approval(
         .flex_col()
         .gap(theme::SPACING_SM)
         .p_3()
+        .rounded_t(INNER_CORNER)
+        .bg(palette.primary_surface)
         .border_b_1()
-        .border_color(theme::LINE)
+        .border_color(palette.border)
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap(theme::SPACING_SM)
                 .child(question)
-                .child(answers(approval, answer)),
+                .child(answers(approval, answer, cx)),
         )
-        .children(asked_by.map(note))
+        .children(asked_by.map(|text| note(text, palette)))
         .children(reason)
-        .children(about_the_change.map(note))
+        .children(about_the_change.map(|text| note(text, palette)))
         .children(asked)
         .children(scope)
-        .children((others_waiting > 0).then(|| note(format!("{others_waiting} more waiting"))))
+        .children(
+            (others_waiting > 0).then(|| note(format!("{others_waiting} more waiting"), palette)),
+        )
 }
 
-fn question(verb: &str, subject: Option<String>) -> Div {
+fn question(verb: &str, subject: Option<String>, palette: Palette) -> Div {
     let question = div()
         .flex_1()
         .min_w_0()
         .flex()
         .flex_wrap()
         .typography(theme::UI)
-        .text_color(theme::ON_SURFACE);
+        .text_color(palette.on_surface);
     match subject {
         Some(subject) => question
             .child(words(format!("{verb}\u{a0}")))
@@ -123,7 +129,11 @@ fn question(verb: &str, subject: Option<String>) -> Div {
     }
 }
 
-fn answers(approval: &Approval, answer: impl Fn(Answer, &mut Window, &mut App) + 'static) -> Div {
+fn answers(
+    approval: &Approval,
+    answer: impl Fn(Answer, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Div {
     let answer = Rc::new(answer);
     let on_first_click = |given: Answer| {
         let answer = answer.clone();
@@ -131,17 +141,17 @@ fn answers(approval: &Approval, answer: impl Fn(Answer, &mut Window, &mut App) +
     };
     let id = |name: &str| SharedString::from(format!("{name} {}", approval.id));
     let for_session = (!approval.for_session.is_empty()).then(|| {
-        button::secondary(id("allow-for-session"), "Allow for this session")
+        button::secondary(id("allow-for-session"), "Allow for this session", cx)
             .on_click(on_first_click(Answer::AllowForSession))
     });
     div()
         .flex()
         .flex_none()
         .gap(theme::SPACING_SM)
-        .child(button::quiet(id("deny"), "Deny").on_click(on_first_click(Answer::Deny)))
+        .child(button::quiet(id("deny"), "Deny", cx).on_click(on_first_click(Answer::Deny)))
         .children(for_session)
         .child(
-            button::primary(id("allow-once"), "Allow once")
+            button::primary(id("allow-once"), "Allow once", cx)
                 .on_click(on_first_click(Answer::AllowOnce)),
         )
 }
@@ -153,17 +163,18 @@ fn block(
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
+    let palette = theme::palette(cx);
     let VisibleText { text, left_out } = shown;
     let (tallest, content) = match look {
-        BlockLook::Code => (TALLEST_CODE, code(text)),
-        BlockLook::Note => (TALLEST_NOTE, note(text)),
+        BlockLook::Code => (TALLEST_CODE, code(text, palette)),
+        BlockLook::Note => (TALLEST_NOTE, note(text, palette)),
     };
     let position = window.use_keyed_state(id.clone(), cx, |_, _| ScrollHandle::new());
     let position = position.read(cx).clone();
     let scrollbar = Scrollbar::vertical(&position)
         .id(SharedString::from(format!("{id} scrollbar")))
         .mode(ScrollbarMode::Always)
-        .styles(|styles| styles.thumb(|thumb| thumb.bg(theme::ON_SURFACE_MUTED)));
+        .styles(move |styles| styles.thumb(|thumb| thumb.bg(palette.on_surface_muted)));
     let scrolling = div()
         .relative()
         .child(
@@ -175,7 +186,8 @@ fn block(
                 .child(content),
         )
         .child(div().absolute().inset_0().child(scrollbar));
-    let cut = (left_out > 0).then(|| note(format!("{left_out} more characters aren't shown")));
+    let cut =
+        (left_out > 0).then(|| note(format!("{left_out} more characters aren't shown"), palette));
     div()
         .flex()
         .flex_col()
@@ -184,21 +196,21 @@ fn block(
         .children(cut)
 }
 
-fn code(text: String) -> Div {
+fn code(text: String, palette: Palette) -> Div {
     let text: Arc<str> = text.into();
     div()
         .p_2()
         .rounded(theme::ROUNDED_SM)
-        .bg(theme::SURFACE)
+        .bg(palette.surface)
         .typography(theme::CODE)
-        .text_color(theme::ON_SURFACE)
+        .text_color(palette.on_surface)
         .child(column::text("text", &text))
 }
 
-fn note(text: impl Into<SharedString>) -> Div {
+fn note(text: impl Into<SharedString>, palette: Palette) -> Div {
     div()
         .typography(theme::UI)
-        .text_color(theme::ON_SURFACE_MUTED)
+        .text_color(palette.on_surface_secondary)
         .child(words(text))
 }
 

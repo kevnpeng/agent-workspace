@@ -72,7 +72,7 @@ impl Startup {
 }
 
 impl Render for Startup {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let message = match self {
             Self::Open(workspace) => return workspace.clone().into_any_element(),
             Self::Opening => None,
@@ -81,13 +81,14 @@ impl Render for Startup {
             }
             Self::CannotOpen { reason } => Some(reason.clone()),
         };
+        let palette = theme::palette(cx);
         div()
             .size_full()
             .flex()
             .flex_col()
-            .bg(theme::SURFACE)
-            .text_color(theme::ON_SURFACE_SECONDARY)
-            .child(title_bar())
+            .bg(palette.surface)
+            .text_color(palette.on_surface_secondary)
+            .child(title_bar(cx))
             .children(message.map(message_screen))
             .into_any_element()
     }
@@ -95,6 +96,7 @@ impl Render for Startup {
 
 pub fn open(cx: &mut App, provider: Provider, places: Places, project: Option<Project>) {
     let window = gpui_kit::open_window(title_bar::window_options(), cx, |window, cx| {
+        theme::follow_macos(window);
         window.on_window_should_close(cx, |_, cx| {
             cx.quit();
             false

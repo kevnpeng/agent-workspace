@@ -219,16 +219,17 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = theme::palette(cx);
         let shown_session = self.shown_session(cx);
         let heading = self.heading(cx);
         let title = heading
             .clone()
-            .map(|(name, project)| title(name, self.sessions.label(&project)));
+            .map(|(name, project)| title(name, self.sessions.label(&project), cx));
         let has_project = heading.is_some();
         let is_hidden = self.layout.sessions_are_hidden;
         let needs_user = is_hidden && self.sessions.needs_user_besides(shown_session);
         let content = match &self.showing {
-            Showing::NoProject => project_screen(self.provider.name()).into_any_element(),
+            Showing::NoProject => project_screen(self.provider.name(), cx).into_any_element(),
             Showing::NewSession(session) => session.clone().into_any_element(),
             Showing::Conversation(conversation) => conversation.clone().into_any_element(),
             Showing::Unreadable { reason, .. } => message_screen(reason.clone()).into_any_element(),
@@ -238,8 +239,8 @@ impl Render for Workspace {
             .size_full()
             .flex()
             .flex_col()
-            .bg(theme::SURFACE)
-            .text_color(theme::ON_SURFACE_SECONDARY)
+            .bg(palette.surface)
+            .text_color(palette.on_surface_secondary)
             .on_action(cx.listener(|workspace, _: &OpenProject, window, cx| {
                 workspace.choose_project(window, cx);
             }))
@@ -274,8 +275,8 @@ impl Render for Workspace {
             )
             .child(TextSelectionLayer)
             .child(
-                title_bar()
-                    .child(sessions_button(!is_hidden, needs_user))
+                title_bar(cx)
+                    .child(sessions_button(!is_hidden, needs_user, cx))
                     .children(title),
             )
             .child(

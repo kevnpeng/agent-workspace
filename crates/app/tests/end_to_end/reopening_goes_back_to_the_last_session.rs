@@ -5,7 +5,7 @@ use crate::driver::{
 use gpui_kit::{AnyWindowHandle, Pixels, TestAppContext, px};
 use std::fs;
 
-const PROJECT_SCREEN: [&str; 1] = ["Open project"];
+const PROJECT_SCREEN: [&str; 1] = ["Open project…"];
 const CUT_OFF: &str = "Marimba closed while Claude was still working. It may have carried on until you reopened Marimba.";
 const STEP: Pixels = px(300.);
 

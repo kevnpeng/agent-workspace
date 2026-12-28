@@ -194,9 +194,10 @@ impl Conversation {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let button = if self.session.state().is_in_a_turn() {
-            message_box::stop_button(cx.listener(|conversation, _, window, cx| {
+            let stop = cx.listener(|conversation: &mut Self, _, window, cx| {
                 conversation.stop_turn(window, cx);
-            }))
+            });
+            message_box::stop_button(stop, cx)
         } else {
             message_box::send_button(&self.message, cx)
         };
