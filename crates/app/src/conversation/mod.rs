@@ -14,6 +14,7 @@ use crate::{
     notice::notice,
     scrolling,
     storage_writer::{StorageWriter, Written},
+    theme,
 };
 use agent_core::{Began, Changed, LiveSession, Preparation, Prepared, Sent};
 use following_the_agent::FollowingTheAgent;
@@ -243,8 +244,9 @@ impl Conversation {
         };
         let tallest = room * MOST_FOR_NOTICES;
         (!notices.is_empty() && tallest >= SHORTEST_NOTICE).then(|| {
-            let notices = div().children(notices);
+            let notices = div().pr(theme::SPACING_MD).children(notices);
             scrolling::at_most(tallest, "notices".into(), notices, window, cx)
+                .mr(-theme::SPACING_MD)
         })
     }
 

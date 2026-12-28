@@ -37,9 +37,7 @@ pub fn consequences(settings: &[Setting]) -> Option<String> {
             Setting::OutsideTheSandbox => {
                 Some("The sandbox won't limit which files or sites it can reach.")
             }
-            Setting::SkipsAnySandbox => {
-                Some("It asks to skip Claude Code's sandbox, if one is on.")
-            }
+            Setting::SkipsAnySandbox => Some("It asks to skip the sandbox, if one is on."),
             Setting::InTheBackground => Some("It keeps running in the background."),
             Setting::Other { .. } => None,
         })
@@ -215,7 +213,7 @@ mod tests {
             (
                 vec![Setting::SkipsAnySandbox],
                 "?",
-                Some("It asks to skip Claude Code's sandbox, if one is on."),
+                Some("It asks to skip the sandbox, if one is on."),
             ),
             (
                 vec![other, Setting::OutsideTheSandbox],
