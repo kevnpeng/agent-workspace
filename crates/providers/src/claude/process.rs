@@ -1,8 +1,12 @@
 use super::{
     EXECUTABLE, arguments::arguments, message_id, outgoing, stream_json, tools::ProjectFolder,
 };
-use crate::{agent::Instruction, outbox::Outbox, provider::Launch};
-use session_model::Event;
+use crate::{
+    agent::{Connection, Instruction},
+    outbox::Outbox,
+    provider::Launch,
+};
+use session_model::{AgentProcess, Event};
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -19,6 +23,14 @@ const MOST_REFUSALS: usize = 8;
 
 struct RunningProcess(Child);
 
+impl RunningProcess {
+    fn identity(&self) -> Option<AgentProcess> {
+        let id = self.0.id()?;
+        let started_at = platform::started_at(id)?;
+        Some(AgentProcess { id, started_at })
+    }
+}
+
 impl Drop for RunningProcess {
     fn drop(&mut self) {
         if let Some(process_id) = self.0.id() {
@@ -27,13 +39,13 @@ impl Drop for RunningProcess {
     }
 }
 
-pub async fn run(
-    executable: PathBuf,
-    launch: Launch,
-    instructions: mpsc::Receiver<Instruction>,
-    stop: Arc<Notify>,
-    mut outbox: Outbox,
-) {
+pub async fn run(executable: PathBuf, launch: Launch, connection: Connection) {
+    let Connection {
+        instructions,
+        stop_turn,
+        started,
+        mut outbox,
+    } = connection;
     let folder = &launch.folder;
     let arguments = arguments(launch.resume_from.as_deref(), &launch.allowed);
     let (mut process, input, output, complaints) = match start(&executable, folder, &arguments) {
@@ -45,10 +57,11 @@ pub async fn run(
             return;
         }
     };
+    started.send(process.identity()).ok();
     let (refusals, unsent_refusals) = mpsc::channel(MOST_REFUSALS);
     tokio::select! {
         biased;
-        () = write_until_released(input, instructions, &stop, unsent_refusals) => {}
+        () = write_until_released(input, instructions, &stop_turn, unsent_refusals) => {}
         () = read_until_ended(&mut process, output, complaints, folder, &mut outbox, &refusals) => {}
     }
 }
@@ -183,9 +196,14 @@ mod tests {
     async fn stopping_works_when_no_more_messages_fit_and_goes_out_after_them() {
         let (input, mut sent) = duplex(MORE_THAN_IS_SENT);
         let (_refusals, unsent_refusals) = mpsc::channel(1);
-        let (agent, _events) = agent::connect("Hello".into(), |instructions, stop, _| {
+        let (agent, _events) = agent::connect("Hello".into(), |connection| {
+            let Connection {
+                instructions,
+                stop_turn,
+                ..
+            } = connection;
             tokio::spawn(async move {
-                write_until_released(input, instructions, &stop, unsent_refusals).await;
+                write_until_released(input, instructions, &stop_turn, unsent_refusals).await;
             })
         });
         let mut messages = 1;

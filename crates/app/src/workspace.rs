@@ -5,7 +5,7 @@ use crate::{
     theme,
     title_bar::{self, title_bar},
 };
-use agent_core::{LastSession, SessionId, Storage, StorageError};
+use agent_core::{LastSession, Opening, SessionId, Storage, StorageError};
 use gpui_kit::{
     App, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement,
     PathPromptOptions, Render, SharedString, Styled, Window, base::TextSelectionLayer, div,
@@ -13,11 +13,7 @@ use gpui_kit::{
 };
 use providers::Provider;
 use session_model::{SavedSession, Session};
-use std::{
-    path::{Path, PathBuf},
-    process,
-    rc::Rc,
-};
+use std::{path::PathBuf, process, rc::Rc};
 
 struct Workspace {
     provider: Rc<Provider>,
@@ -27,6 +23,7 @@ struct Workspace {
 
 enum Screen {
     Opening,
+    StoppingLeftoverAgents,
     CannotOpen {
         reason: SharedString,
     },
@@ -42,8 +39,8 @@ struct LastTime {
 }
 
 impl LastTime {
-    fn load(sessions: &Path) -> Result<Self, StorageError> {
-        let storage = Storage::open(sessions)?;
+    fn load(opening: Opening) -> Result<Self, StorageError> {
+        let storage = opening.end_leftover_agents()?;
         let session = storage.last_session()?.map(|last| {
             let saved = storage.load(last.id);
             (last, saved)
@@ -63,8 +60,13 @@ impl Workspace {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let file = sessions.clone();
-        let last_time = cx.background_spawn(async move { LastTime::load(&file) });
+        let opening = cx.background_spawn(async move { Storage::open(&file) });
         cx.spawn_in(window, async move |workspace, cx| {
+            let opening = opening.await;
+            if opening.as_ref().is_ok_and(Opening::has_leftover_agents) {
+                workspace.update(cx, Self::show_agents_being_stopped).ok();
+            }
+            let last_time = cx.background_spawn(async move { LastTime::load(opening?) });
             let last_time = last_time.await.map_err(|error| {
                 let file = sessions.display();
                 format!("Marimba couldn't open your sessions in {file}: {error}.")
@@ -81,6 +83,11 @@ impl Workspace {
             focus,
             screen: Screen::Opening,
         }
+    }
+
+    fn show_agents_being_stopped(&mut self, cx: &mut Context<Self>) {
+        self.screen = Screen::StoppingLeftoverAgents;
+        cx.notify();
     }
 
     fn finish_opening(
@@ -126,7 +133,7 @@ impl Workspace {
     fn conversation(&self) -> Option<&Entity<Conversation>> {
         match &self.screen {
             Screen::Open { conversation, .. } => conversation.as_ref(),
-            Screen::Opening | Screen::CannotOpen { .. } => None,
+            Screen::Opening | Screen::StoppingLeftoverAgents | Screen::CannotOpen { .. } => None,
         }
     }
 
@@ -139,7 +146,7 @@ impl Workspace {
                 .as_ref()
                 .is_none_or(|conversation| conversation.read(cx).is_idle())
                 .then_some(storage),
-            Screen::Opening | Screen::CannotOpen { .. } => None,
+            Screen::Opening | Screen::StoppingLeftoverAgents | Screen::CannotOpen { .. } => None,
         }
     }
 
@@ -259,6 +266,11 @@ impl Render for Workspace {
             .child(title_bar(title))
             .map(|workspace| match &self.screen {
                 Screen::Opening => workspace,
+                Screen::StoppingLeftoverAgents => {
+                    let agent_name = self.provider.name();
+                    let message = format!("Stopping {agent_name} from last time\u{2026}");
+                    workspace.child(message_screen(message.into()))
+                }
                 Screen::CannotOpen { reason } => workspace.child(message_screen(reason.clone())),
                 Screen::Open { conversation, .. } => match conversation {
                     Some(conversation) => workspace.child(conversation.clone()),

@@ -4,9 +4,9 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use session_model::{Progress, SavedSession};
 use std::{fs, path::Path, time::Duration};
 
-const VERSION: i64 = 1;
 const PATIENCE: Duration = Duration::from_millis(500);
-const TABLES: &str = "
+const VERSIONS: [&str; 2] = [FIRST_TABLES, AGENT_PROCESSES];
+pub const FIRST_TABLES: &str = "
 CREATE TABLE session (
     id INTEGER PRIMARY KEY,
     folder BLOB NOT NULL,
@@ -38,6 +38,11 @@ CREATE TABLE looked_at (
     FOREIGN KEY (session, position) REFERENCES entry ON DELETE CASCADE
 ) STRICT;
 ";
+const AGENT_PROCESSES: &str = "
+ALTER TABLE session RENAME COLUMN in_a_turn TO is_working;
+ALTER TABLE session ADD COLUMN process_id INTEGER;
+ALTER TABLE session ADD COLUMN process_started_at INTEGER;
+";
 
 pub fn open(file: &Path) -> Result<Connection, StorageError> {
     if let Some(folder) = file.parent() {
@@ -50,13 +55,14 @@ pub fn open(file: &Path) -> Result<Connection, StorageError> {
     connection.pragma_update(None, "synchronous", "normal")?;
     connection.pragma_update(None, "foreign_keys", true)?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Exclusive)?;
-    let version: i64 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version == 0 {
-        transaction.execute_batch(TABLES)?;
-        transaction.pragma_update(None, "user_version", VERSION)?;
-    } else if version != VERSION {
-        return Err(StorageError::FromANewerVersion);
+    let version: usize = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let missing = VERSIONS
+        .get(version..)
+        .ok_or(StorageError::FromANewerVersion)?;
+    for changes in missing {
+        transaction.execute_batch(changes)?;
     }
+    transaction.pragma_update(None, "user_version", VERSIONS.len())?;
     transaction.commit()?;
     Ok(connection)
 }
@@ -79,12 +85,13 @@ pub fn last_session(connection: &Connection) -> Result<Option<LastSession>, Stor
 
 pub fn load(connection: &Connection, id: SessionId) -> Result<SavedSession, StorageError> {
     let progress = connection.query_row(
-        "SELECT resume_from, in_a_turn FROM session WHERE id = ?1",
+        "SELECT resume_from, is_working FROM session WHERE id = ?1",
         [id.0],
         |row| {
             Ok(Progress {
                 resume_from: row.get(0)?,
-                in_a_turn: row.get(1)?,
+                is_working: row.get(1)?,
+                agent: None,
             })
         },
     )?;
@@ -116,14 +123,19 @@ fn save_session(
 ) -> Result<(), StorageError> {
     connection
         .prepare_cached(
-            "INSERT INTO session (id, folder, resume_from, in_a_turn) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT (id) DO UPDATE SET resume_from = ?3, in_a_turn = ?4",
+            "INSERT INTO session (id, folder, resume_from, is_working,
+                                  process_id, process_started_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT (id) DO UPDATE SET resume_from = ?3, is_working = ?4,
+                                            process_id = ?5, process_started_at = ?6",
         )?
         .execute(params![
             id.0,
             folder::to_bytes(folder),
             unsaved.progress.resume_from,
-            unsaved.progress.in_a_turn,
+            unsaved.progress.is_working,
+            unsaved.progress.agent.map(|agent| agent.id),
+            unsaved.progress.agent.map(|agent| agent.started_at),
         ])?;
     for (position, entry) in &unsaved.entries {
         entries::save(connection, id, *position, entry)?;

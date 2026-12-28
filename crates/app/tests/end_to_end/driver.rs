@@ -16,7 +16,7 @@ use std::{
 
 const PATIENCE: Duration = Duration::from_secs(10);
 const ENOUGH_TO_QUIT: usize = 1000;
-const ZOMBIE: char = 'Z';
+const EXITING_OR_ZOMBIE: [char; 2] = ['E', 'Z'];
 
 pub struct Folder(PathBuf);
 
@@ -85,13 +85,7 @@ pub fn start_with(
     folder: &Folder,
     cx: &mut TestAppContext,
 ) -> AnyWindowHandle {
-    let sessions = folder.sessions();
-    let provider = Provider::at(executable).expect("the agent thread starts");
-    cx.executor().allow_parking();
-    cx.dispatcher
-        .scheduler()
-        .set_timeout_ticks(ENOUGH_TO_QUIT..=ENOUGH_TO_QUIT);
-    cx.update(|cx| app::start(cx, provider, sessions, opened_at_launch));
+    launch(executable, opened_at_launch, folder, cx);
     cx.run_until_parked();
     let [window] = cx.windows()[..] else {
         panic!("the app should open one window");
@@ -100,6 +94,36 @@ pub fn start_with(
     visual.update(|window, _| window.activate_window());
     visual.run_until_parked();
     window
+}
+
+pub fn everything_shown_while_opening(
+    folder: &Folder,
+    cx: &mut TestAppContext,
+) -> Vec<Vec<String>> {
+    launch(fake_agent(), None, folder, cx);
+    let mut screens = Vec::new();
+    while cx.executor().tick() {
+        if let [window] = cx.windows()[..] {
+            screens.push(shown(window, cx));
+        }
+    }
+    screens.dedup();
+    screens
+}
+
+fn launch(
+    executable: PathBuf,
+    opened_at_launch: Option<PathBuf>,
+    folder: &Folder,
+    cx: &mut TestAppContext,
+) {
+    let sessions = folder.sessions();
+    let provider = Provider::at(executable).expect("the agent thread starts");
+    cx.executor().allow_parking();
+    cx.dispatcher
+        .scheduler()
+        .set_timeout_ticks(ENOUGH_TO_QUIT..=ENOUGH_TO_QUIT);
+    cx.update(|cx| app::start(cx, provider, sessions, opened_at_launch));
 }
 
 pub fn open_folder(window: AnyWindowHandle, folder: &Folder, cx: &mut TestAppContext) {
@@ -260,6 +284,6 @@ pub fn is_running(process_id: &str) -> bool {
         .output()
         .expect("ps runs");
     let state = String::from_utf8_lossy(&output.stdout);
-    let has_exited = state.trim().is_empty() || state.starts_with(ZOMBIE);
+    let has_exited = state.trim().is_empty() || state.contains(EXITING_OR_ZOMBIE);
     !has_exited
 }

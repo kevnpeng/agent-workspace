@@ -1,8 +1,10 @@
 mod database;
 mod entries;
 mod error;
+mod leftover_agents;
 
 pub use error::StorageError;
+pub use leftover_agents::Opening;
 
 use rusqlite::Connection;
 use session_model::{Entry, SavedSession, Unsaved};
@@ -48,8 +50,11 @@ struct ChangedSession {
 }
 
 impl Storage {
-    pub fn open(file: &Path) -> Result<Self, StorageError> {
-        let connection = database::open(file)?;
+    pub fn open(file: &Path) -> Result<Opening, StorageError> {
+        Opening::start(file)
+    }
+
+    fn new(connection: Connection) -> Result<Self, StorageError> {
         let last_id = database::last_session(&connection)?.map_or(0, |last| last.id.0);
         Ok(Self(Arc::new(Shared {
             connection: Mutex::new(connection),

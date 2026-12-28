@@ -28,7 +28,8 @@ fn built(rows: &ListState) -> usize {
 fn rows_after(replies: usize, cx: &mut TestAppContext) -> ListState {
     let provider = Provider::at("not-installed".into()).expect("the agent thread starts");
     let folder = env::temp_dir().join(format!("marimba-{replies}-rows-{}", process::id()));
-    let storage = Storage::open(&folder.join("sessions.sqlite")).expect("the storage opens");
+    let opening = Storage::open(&folder.join("sessions.sqlite")).expect("the storage opens");
+    let storage = opening.end_leftover_agents().expect("no agent is left");
     let window = cx.add_window(|window, cx| {
         let session = (storage.new_session(), Session::start("one".into()));
         let mut conversation = Conversation::new(

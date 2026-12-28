@@ -27,6 +27,14 @@ impl Conversation {
         RunningAgent {
             agent,
             _listening: cx.spawn_in(window, async move |conversation, cx| {
+                if let Some(process) = events.process().await {
+                    conversation
+                        .update(cx, |conversation, cx| {
+                            conversation.session.agent_started(process);
+                            conversation.save(cx);
+                        })
+                        .ok();
+                }
                 while let Some(news) = events.next().await {
                     conversation
                         .update_in(cx, |conversation, window, cx| {

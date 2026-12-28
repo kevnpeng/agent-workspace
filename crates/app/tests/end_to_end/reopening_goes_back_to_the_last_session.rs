@@ -5,6 +5,7 @@ use gpui_kit::{AnyWindowHandle, Pixels, TestAppContext, px};
 use std::fs;
 
 const FOLDER_SCREEN: [&str; 1] = ["Open folder"];
+const CUT_OFF: &str = "Marimba closed while Claude was still working. It may have carried on until you reopened Marimba.";
 const STEP: Pixels = px(300.);
 
 #[gpui_kit::test]
@@ -98,7 +99,34 @@ async fn a_turn_cut_off_by_a_crash_does_not_claim_the_agent_stopped(
             "make",
             "result unknown",
             "Cut off",
-            "Marimba closed before this turn ended, so Claude may have carried on without it.",
+            CUT_OFF,
+        ]
+    );
+}
+
+#[gpui_kit::test]
+async fn background_work_cut_off_by_a_crash_says_so(
+    before: &mut TestAppContext,
+    after: &mut TestAppContext,
+) {
+    let folder = Folder::new("background");
+    let window = start(&folder, before);
+    open_folder(window, &folder, before);
+    send("Build in the background", window, before);
+    wait_for_the_end_of("The build is running.", window, before);
+    let as_the_crash_left_it = folder.copy_of_what_is_saved("background-after-the-crash");
+
+    let window = start(&as_the_crash_left_it, after);
+    assert_eq!(
+        shown(window, after),
+        [
+            "Build in the background",
+            "Run",
+            "make",
+            "result unknown",
+            "The build is running.",
+            "Cut off",
+            CUT_OFF,
         ]
     );
 }

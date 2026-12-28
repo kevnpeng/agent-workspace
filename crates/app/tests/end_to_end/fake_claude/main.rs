@@ -33,6 +33,7 @@ const MOST_A_PIPE_HOLDS: usize = 64 * 1024;
 const MORE_THAN_ARRIVE_TOGETHER: usize = 20;
 const WORKS_UNTIL_TOLD_TO_STOP: &str =
     "trap 'touch cleaned-up; exit' TERM; touch working; while :; do sleep 0.01; done";
+const STOPS_WHEN_TOLD_TWICE: &str = "trap 'touch told-once; trap - TERM' TERM; touch working; while [ -e working ]; do sleep 0.01; done";
 const CLOSES_ITS_OUTPUT_BEFORE_IT_EXITS: &str =
     "exec >&-; touch silent; while [ ! -e finish-exiting ]; do sleep 0.01; done; exit 1";
 
@@ -254,6 +255,11 @@ fn answer(id: &str, request: &str, session: &Session) {
         ["Keep", "working"] => {
             reply("Working on it.");
             become_a_shell_that(WORKS_UNTIL_TOLD_TO_STOP);
+        }
+        ["Finish", "but", "linger"] => {
+            reply("Working on it.");
+            finish(id);
+            become_a_shell_that(STOPS_WHEN_TOLD_TWICE);
         }
         _ => panic!("the fake doesn't know how to answer {request}"),
     }
