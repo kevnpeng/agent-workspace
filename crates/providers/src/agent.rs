@@ -1,8 +1,8 @@
 use crate::outbox::Outbox;
-use session_model::{AgentProcess, Answer, Approval, Event};
+use session_model::{Answer, Approval, Event};
 use std::{future::Future, sync::Arc};
 use tokio::{
-    sync::{Notify, mpsc, oneshot},
+    sync::{Notify, mpsc},
     task::JoinHandle,
 };
 
@@ -14,10 +14,7 @@ pub struct Agent {
     running: JoinHandle<()>,
 }
 
-pub struct Events {
-    process: Option<oneshot::Receiver<Option<AgentProcess>>>,
-    batches: mpsc::Receiver<Vec<Event>>,
-}
+pub struct Events(mpsc::Receiver<Vec<Event>>);
 
 pub struct Line<'a>(mpsc::Permit<'a, Instruction>);
 
@@ -29,7 +26,6 @@ pub(crate) enum Instruction {
 pub(crate) struct Connection {
     pub instructions: mpsc::Receiver<Instruction>,
     pub stop_turn: Arc<Notify>,
-    pub started: oneshot::Sender<Option<AgentProcess>>,
     pub outbox: Outbox,
 }
 
@@ -42,12 +38,10 @@ pub(crate) fn connect(
         .try_send(Instruction::Send(request))
         .expect("a new agent has nothing unsent");
     let (outbox, batches) = Outbox::new();
-    let (started, process) = oneshot::channel();
     let stop_turn = Arc::new(Notify::new());
     let running = run(Connection {
         instructions: unsent,
         stop_turn: stop_turn.clone(),
-        started,
         outbox,
     });
     let agent = Agent {
@@ -55,11 +49,7 @@ pub(crate) fn connect(
         stop_turn,
         running,
     };
-    let events = Events {
-        process: Some(process),
-        batches,
-    };
-    (agent, events)
+    (agent, Events(batches))
 }
 
 impl Agent {
@@ -90,12 +80,8 @@ impl Line<'_> {
 }
 
 impl Events {
-    pub async fn process(&mut self) -> Option<AgentProcess> {
-        self.process.take()?.await.ok().flatten()
-    }
-
     pub async fn next(&mut self) -> Option<Vec<Event>> {
-        self.batches.recv().await
+        self.0.recv().await
     }
 }
 

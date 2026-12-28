@@ -43,7 +43,6 @@ pub async fn run(executable: PathBuf, launch: Launch, connection: Connection) {
     let Connection {
         instructions,
         stop_turn,
-        started,
         mut outbox,
     } = connection;
     let folder = &launch.folder;
@@ -57,7 +56,9 @@ pub async fn run(executable: PathBuf, launch: Launch, connection: Connection) {
             return;
         }
     };
-    started.send(process.identity()).ok();
+    if let Some(process) = process.identity() {
+        outbox.put(Event::AgentStarted(process));
+    }
     let (refusals, unsent_refusals) = mpsc::channel(MOST_REFUSALS);
     tokio::select! {
         biased;

@@ -104,7 +104,7 @@ impl Workspace {
     fn shown_session(&self, cx: &App) -> Option<SessionId> {
         match &self.showing {
             Showing::NoFolder => None,
-            Showing::Conversation(conversation) => Some(conversation.read(cx).id()),
+            Showing::Conversation(conversation) => Some(conversation.read(cx).session().id()),
             Showing::Unreadable { session, .. } => Some(session.id),
         }
     }
@@ -114,7 +114,10 @@ impl Workspace {
             Showing::NoFolder => None,
             Showing::Conversation(conversation) => {
                 let conversation = conversation.read(cx);
-                Some((conversation.title(), conversation.folder().clone()))
+                Some((
+                    conversation.title(),
+                    conversation.session().folder().clone(),
+                ))
             }
             Showing::Unreadable { session, .. } => {
                 Some((session.title.clone().into(), session.folder.clone()))
@@ -129,10 +132,11 @@ impl Workspace {
 
     fn conversation_in_a_turn(&self, cx: &App) -> Option<Entity<Conversation>> {
         match &self.showing {
-            Showing::Conversation(conversation) if conversation.read(cx).is_in_a_turn() => {
-                Some(conversation.clone())
+            Showing::Conversation(conversation) => {
+                let session = conversation.read(cx).session();
+                session.state().is_in_a_turn().then(|| conversation.clone())
             }
-            Showing::Conversation(_) | Showing::NoFolder | Showing::Unreadable { .. } => None,
+            Showing::NoFolder | Showing::Unreadable { .. } => None,
         }
     }
 

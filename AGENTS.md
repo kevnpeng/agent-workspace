@@ -24,7 +24,7 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 | Crate | Holds | Can depend on |
 |---|---|---|
 | `app` | The interface, and startup | All the others |
-| `agent-core` | Sessions, storage, Git, rules and skills | `session-model`, `platform` |
+| `agent-core` | Sessions, storage, Git, rules and skills | `providers`, `session-model`, `platform` |
 | `providers` | One adapter per CLI | `session-model`, `platform` |
 | `session-model` | Session states, commands and events, with no file, network or process code | None |
 | `platform` | Code for one operating system | None |

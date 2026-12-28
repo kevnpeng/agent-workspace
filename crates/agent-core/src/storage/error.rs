@@ -9,7 +9,7 @@ use std::{
 pub enum StorageError {
     InUse,
     InUseByAgent { process_id: u32 },
-    FromANewerVersion,
+    FromAnotherVersion,
     Damaged(&'static str),
     Folder(io::Error),
     Database(rusqlite::Error),
@@ -23,7 +23,9 @@ impl Display for StorageError {
                 formatter,
                 "an agent from last time is still running (process {process_id})"
             ),
-            Self::FromANewerVersion => write!(formatter, "a newer Marimba saved them"),
+            Self::FromAnotherVersion => {
+                write!(formatter, "a different version of Marimba saved them")
+            }
             Self::Damaged(problem) => write!(formatter, "the saved data is damaged ({problem})"),
             Self::Folder(error) => write!(formatter, "{error}"),
             Self::Database(error) => write!(formatter, "{error}"),

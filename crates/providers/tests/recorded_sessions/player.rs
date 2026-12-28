@@ -154,6 +154,9 @@ fn turns_ended(events: &[Event]) -> usize {
 }
 
 fn add(event: Event, seen: &mut Vec<Event>) {
+    if matches!(event, Event::AgentStarted(_)) {
+        return;
+    }
     if let Event::Writing(text) = &event
         && let Some(Event::Writing(earlier_text)) = seen.last_mut()
     {

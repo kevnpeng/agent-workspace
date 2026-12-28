@@ -78,6 +78,10 @@ impl Session {
 
     pub fn apply(&mut self, event: Event) -> usize {
         let first_changed = match event {
+            Event::AgentStarted(process) => {
+                self.agent = Some(process);
+                self.history.end()
+            }
             Event::CanResume { from } => {
                 self.resume_from = Some(from);
                 self.history.end()
@@ -142,10 +146,6 @@ impl Session {
             }
         };
         Some(approval)
-    }
-
-    pub fn agent_started(&mut self, agent: AgentProcess) {
-        self.agent = Some(agent);
     }
 
     pub fn close(&mut self) {

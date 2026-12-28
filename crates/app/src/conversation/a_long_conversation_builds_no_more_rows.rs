@@ -1,7 +1,9 @@
 use super::*;
+use agent_core::{SessionSummary, Storage};
 use gpui_kit::{AppContext, ListOffset, TestAppContext, WindowHandle};
-use session_model::{Activity, Entry};
-use std::{env, fs, path::PathBuf, process};
+use providers::Provider;
+use session_model::{Activity, Entry, SavedSession};
+use std::{env, fs, path::PathBuf, process, rc::Rc, time::SystemTime};
 
 #[gpui_kit::test]
 fn ten_thousand_messages_build_as_many_rows_as_a_hundred(cx: &mut TestAppContext) {
@@ -98,7 +100,8 @@ fn conversation(folder: &Folder, cx: &mut TestAppContext) -> WindowHandle<Conver
             }],
             ..SavedSession::default()
         };
+        let session = LiveSession::restore(Rc::new(provider), storage.clone(), summary, saved);
         let writer = cx.new(|_| StorageWriter::new(storage));
-        Conversation::restore(Rc::new(provider), writer, summary, saved, window, cx)
+        Conversation::new(session, writer, window, cx)
     })
 }

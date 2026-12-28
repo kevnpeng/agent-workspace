@@ -6,7 +6,10 @@ use std::{
 };
 
 const ALLOWED: [(&str, &[&str]); 6] = [
-    ("agent-core", &["platform", "rusqlite", "session-model"]),
+    (
+        "agent-core",
+        &["platform", "providers", "rusqlite", "session-model"],
+    ),
     (
         "app",
         &[
@@ -134,8 +137,8 @@ mod tests {
 name = "agent-core"
 version = "0.0.0"
 dependencies = [
+ "gpui-kit",
  "platform",
- "providers",
 ]
 
 [[package]]
@@ -174,7 +177,7 @@ source = "git+https://example.com/zzz"
         assert_eq!(
             forbidden_dependencies(LOCKFILE),
             [
-                format!("agent-core can't depend on providers. {allow}"),
+                format!("agent-core can't depend on gpui-kit. {allow}"),
                 "another: add this crate to `dependencies::ALLOWED`".into(),
                 format!("platform can't depend on libc. {allow}"),
                 format!("xtask can't depend on serde. {allow}"),
