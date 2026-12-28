@@ -1,12 +1,11 @@
 use crate::folder::{
-    Folder, PATIENCE, add_hook, block_signals_as_the_apps_threads_do, commit_file, fail, finish,
-    finish_the_turn, git, give_it_a_remote, request, send_again, start, write_program,
+    Folder, PATIENCE, add_hook, commit_file, fail, finish, finish_the_turn, git, give_it_a_remote,
+    only_problem, request, send_again, start, stop_once, write_program,
 };
-use agent_core::{Began, LiveSession};
+use agent_core::Began;
 use session_model::Entry;
 use std::{
     fs,
-    path::Path,
     process::Command,
     thread,
     time::{Duration, Instant},
@@ -123,7 +122,7 @@ fn stopping_does_not_wait_for_a_slow_remote() {
     git(&folder.project(), &program);
 
     let started = folder.path().join("slow-started");
-    stop_once_it_exists(&started, &folder);
+    stop_once(|_| started.exists(), &folder);
 }
 
 #[test]
@@ -131,7 +130,7 @@ fn stopping_ends_a_slow_hook_and_all_it_started() {
     let folder = Folder::new("slow-hook");
     add_hook(&folder.project(), "post-checkout", STARTS_ANOTHER);
     let started = folder.project().join(".git/hooks/post-checkout-started");
-    stop_once_it_exists(&started, &folder);
+    stop_once(|_| started.exists(), &folder);
 
     let process = fs::read_to_string(&started).expect("the hook wrote it");
     let deadline = Instant::now() + PATIENCE;
@@ -159,38 +158,4 @@ fn closing_while_it_is_made_hands_the_request_back() {
     let expected = [request(1, "Say hello"), Entry::Stopped];
     assert_eq!(session.state().entries(), expected);
     assert!(session.is_resting());
-}
-
-fn stop_once_it_exists(started: &Path, folder: &Folder) {
-    let (mut session, preparation) = start("Say hello", folder);
-    let preparing = thread::Builder::new()
-        .name("preparing".into())
-        .spawn(|| {
-            block_signals_as_the_apps_threads_do();
-            preparation.run()
-        })
-        .expect("the thread starts");
-    let deadline = Instant::now() + PATIENCE;
-    while !started.exists() {
-        assert!(Instant::now() < deadline, "it never started");
-        thread::sleep(Duration::from_millis(5));
-    }
-    let asked = Instant::now();
-    session.stop_turn();
-    let prepared = preparing.join().expect("the thread finishes");
-    assert!(asked.elapsed() < Duration::from_secs(10));
-
-    let Began::Nothing(stopped) = session.finish_preparing(prepared) else {
-        panic!("it should have stopped");
-    };
-    assert_eq!(stopped.undelivered.as_deref(), Some("Say hello"));
-    let expected = [request(1, "Say hello"), Entry::Stopped];
-    assert_eq!(session.state().entries(), expected);
-    assert!(session.is_resting());
-}
-
-fn only_problem(session: &LiveSession) -> String {
-    let problems: Vec<_> = session.problems().collect();
-    assert_eq!(problems.len(), 1, "{problems:?}");
-    problems[0].to_string()
 }

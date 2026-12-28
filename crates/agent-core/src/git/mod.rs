@@ -2,6 +2,7 @@
 mod a_command_never_hangs;
 mod command;
 mod error;
+mod ignored_files;
 mod listed;
 mod notice;
 mod project;

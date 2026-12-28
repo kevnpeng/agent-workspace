@@ -4,7 +4,7 @@ use session_model::Entry;
 use std::{
     env, fs,
     future::Future,
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::{PermissionsExt, symlink},
     path::{Path, PathBuf},
     pin::pin,
     process::{self, Command},
@@ -15,6 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub const SECRET: &str = "TOKEN=ferry";
 pub const PATIENCE: Duration = Duration::from_secs(20);
 const REPLACE_THE_BLOCKED: i32 = 3;
 const ALL: u32 = !0;
@@ -213,4 +214,102 @@ pub fn block_signals_as_the_apps_threads_do() {
 pub fn write_program(path: &Path, script: &str) {
     fs::write(path, script).expect("the folder is writable");
     fs::set_permissions(path, fs::Permissions::from_mode(0o700)).expect("it is our file");
+}
+
+pub fn only_problem(session: &LiveSession) -> String {
+    let problems: Vec<_> = session.problems().collect();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    problems[0].to_string()
+}
+
+pub fn stop_once(has_started: impl Fn(&Path) -> bool, folder: &Folder) -> LiveSession {
+    let (mut session, preparation) = start("Say hello", folder);
+    let preparing = thread::Builder::new()
+        .name("preparing".into())
+        .spawn(|| {
+            block_signals_as_the_apps_threads_do();
+            preparation.run()
+        })
+        .expect("the thread starts");
+    let deadline = Instant::now() + PATIENCE;
+    while !has_started(&session.worktree().folder) {
+        assert!(Instant::now() < deadline, "it never started");
+        thread::sleep(Duration::from_millis(5));
+    }
+    let asked = Instant::now();
+    session.stop_turn();
+    let prepared = preparing.join().expect("the thread finishes");
+    assert!(asked.elapsed() < Duration::from_secs(10));
+
+    let Began::Nothing(stopped) = session.finish_preparing(prepared) else {
+        panic!("it should have stopped");
+    };
+    assert_eq!(stopped.undelivered.as_deref(), Some("Say hello"));
+    let expected = [request(1, "Say hello"), Entry::Stopped];
+    assert_eq!(session.state().entries(), expected);
+    assert!(session.is_resting());
+    session
+}
+
+pub fn project(name: &str, ignored: &str) -> Folder {
+    let folder = Folder::new(name);
+    commit(&folder.project(), ".gitignore", ignored);
+    folder
+}
+
+pub fn begin(folder: &Folder) -> LiveSession {
+    let (mut session, preparation) = start("Say hello", folder);
+    finish(&mut session, preparation);
+    session
+}
+
+pub fn commit(repository: &Path, name: &str, contents: &str) {
+    write_file(&repository.join(name), contents);
+    git(repository, &format!("add {name}"));
+    git(repository, "commit --quiet -m two");
+}
+
+pub fn write_file(file: &Path, contents: &str) {
+    let folder = file.parent().expect("it is in a folder");
+    fs::create_dir_all(folder).expect("the folder is writable");
+    fs::write(file, contents).expect("the folder is writable");
+}
+
+pub fn set_permissions(path: &Path, permissions: u32) {
+    let permissions = fs::Permissions::from_mode(permissions);
+    fs::set_permissions(path, permissions).expect("it is ours");
+}
+
+pub fn link(target: impl AsRef<Path>, link: &Path) {
+    symlink(target, link).expect("the folder is writable");
+}
+
+pub fn copied(session: &LiveSession) -> Vec<String> {
+    let worktree = &session.worktree().folder;
+    let copied = everything_in(worktree).into_iter();
+    let copied = copied.filter(|file| file != ".git" && file != ".gitignore");
+    copied.collect()
+}
+
+pub fn everything_in(folder: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    let mut folders = vec![PathBuf::from(folder)];
+    while let Some(next) = folders.pop() {
+        for entry in fs::read_dir(next).expect("it is a folder") {
+            let entry = entry.expect("it can be read");
+            let kind = entry.file_type().expect("it can be read");
+            if entry.file_name() == ".git" && kind.is_dir() {
+                continue;
+            }
+            if kind.is_dir() {
+                folders.push(entry.path());
+            } else {
+                let path = entry.path();
+                let path = path.strip_prefix(folder).expect("it is inside");
+                files.push(path.to_str().expect("it is text").to_owned());
+            }
+        }
+    }
+    files.sort();
+    files
 }
