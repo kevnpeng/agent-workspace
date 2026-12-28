@@ -9,7 +9,9 @@ mod rows;
 mod saving;
 
 use crate::{
+    button,
     message_box::{self, MessageBox, Submitted},
+    notice::notice,
     storage_writer::{StorageWriter, Written},
 };
 use agent_core::{Began, Changed, LiveSession, Preparation, Prepared, Sent};
@@ -17,7 +19,7 @@ use following_the_agent::FollowingTheAgent;
 use formatted_replies::FormattedReplies;
 use gpui_kit::{
     App, AppContext, Context, Div, Entity, FollowMode, IntoElement, ListAlignment, ListState,
-    ParentElement, Pixels, Render, Styled, Subscription, Window, div, list, px,
+    ParentElement, Pixels, Render, SharedString, Styled, Subscription, Window, div, list, px,
 };
 use session_model::{Answer, Event};
 
@@ -119,6 +121,12 @@ impl Conversation {
         }
     }
 
+    fn dismiss_setup_notice(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.session.dismiss_setup_notice(index);
+        self.focus_message(window, cx);
+        cx.notify();
+    }
+
     pub fn focus_message(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.message
             .update(cx, |message, cx| message.focus(window, cx));
@@ -202,14 +210,27 @@ impl Conversation {
             message_box::send_button(&self.message, cx)
         };
         let approval = self.render_approval(window, cx);
-        let problems = self.session.problems();
-        message_box::footer(
-            problems.chain(self.writer.read(cx).problem()),
-            &self.message,
-            approval,
-            button,
-            cx,
-        )
+        let notices = self.render_notices(cx);
+        message_box::footer(notices, &self.message, approval, button, cx)
+    }
+
+    fn render_notices(&self, cx: &mut Context<Self>) -> Vec<Div> {
+        let older = self.session.why_older_is_missing();
+        let older = older.map(|older| notice("older", older, None, cx));
+        let setup = self.session.setup_notices().iter().enumerate();
+        let setup = setup.map(|(index, setup)| {
+            let id = format!("setup {index}");
+            let dismiss = cx.listener(move |conversation: &mut Self, _, window, cx| {
+                conversation.dismiss_setup_notice(index, window, cx);
+            });
+            let dismiss =
+                button::secondary(SharedString::from(format!("dismiss {id}")), "Dismiss", cx)
+                    .on_click(button::first_click(dismiss));
+            notice(&id, setup, Some(dismiss), cx)
+        });
+        let unsaved = self.writer.read(cx).problem();
+        let unsaved = unsaved.map(|unsaved| notice("unsaved", unsaved, None, cx));
+        older.into_iter().chain(setup).chain(unsaved).collect()
     }
 
     fn render_approval(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {

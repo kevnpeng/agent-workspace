@@ -4,6 +4,7 @@ mod a_long_list_of_sessions_draws_only_what_fits;
 mod a_message_gets_a_reply;
 mod a_missed_result_does_not_look_like_running;
 mod a_project_can_be_opened_at_launch;
+mod a_setup_problem_shows_until_it_is_dismissed;
 mod an_agent_that_outlived_the_app_is_ended;
 mod driver;
 mod idle_agents_are_stopped;

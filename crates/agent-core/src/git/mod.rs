@@ -4,13 +4,13 @@ mod command;
 mod error;
 mod ignored_files;
 mod listed;
-mod notice;
 mod project;
+mod setup_problem;
 mod stop;
 mod worktree;
 
 pub use error::GitError;
-pub use notice::Notice;
 pub use project::Project;
+pub use setup_problem::SetupProblem;
 pub use stop::Stop;
 pub use worktree::Worktree;

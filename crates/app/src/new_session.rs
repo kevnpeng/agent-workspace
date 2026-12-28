@@ -1,5 +1,6 @@
 use crate::{
     message_box::{self, MessageBox},
+    notice::notice,
     storage_writer::StorageWriter,
 };
 use agent_core::Project;
@@ -33,13 +34,14 @@ impl NewSession {
 impl Render for NewSession {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let send = message_box::send_button(&self.message, cx);
-        let problems = self.writer.read(cx).problem();
+        let unsaved = self.writer.read(cx).problem();
+        let unsaved = unsaved.map(|unsaved| notice("unsaved", unsaved, None, cx));
         div()
             .flex()
             .flex_col()
             .flex_1()
             .min_h_0()
             .justify_end()
-            .child(message_box::footer(problems, &self.message, None, send, cx))
+            .child(message_box::footer(unsaved, &self.message, None, send, cx))
     }
 }

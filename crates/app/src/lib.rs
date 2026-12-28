@@ -5,6 +5,7 @@ mod menu;
 mod message_box;
 mod message_screen;
 mod new_session;
+mod notice;
 mod session_list;
 mod startup;
 mod storage_writer;

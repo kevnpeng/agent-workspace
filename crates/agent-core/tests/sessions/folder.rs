@@ -10,6 +10,7 @@ use std::{
     process::{self, Command},
     ptr,
     rc::Rc,
+    slice,
     task::{Context, Poll, Waker},
     thread,
     time::{Duration, Instant},
@@ -216,10 +217,13 @@ pub fn write_program(path: &Path, script: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o700)).expect("it is our file");
 }
 
-pub fn only_problem(session: &LiveSession) -> String {
-    let problems: Vec<_> = session.problems().collect();
-    assert_eq!(problems.len(), 1, "{problems:?}");
-    problems[0].to_string()
+pub fn only_notice(session: &LiveSession) -> String {
+    let [notice] = session.setup_notices() else {
+        panic!("{:?}", session.setup_notices());
+    };
+    [slice::from_ref(&notice.headline), &notice.details]
+        .concat()
+        .join("\n")
 }
 
 pub fn stop_once(has_started: impl Fn(&Path) -> bool, folder: &Folder) -> LiveSession {

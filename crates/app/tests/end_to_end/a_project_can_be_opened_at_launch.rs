@@ -64,6 +64,6 @@ async fn a_session_that_could_not_get_the_latest_code_says_so(cx: &mut TestAppCo
         shown[..2] == ["Say hello", "Hello."]
             && shown[2..]
                 .iter()
-                .any(|text| text.contains("has checked out"))
+                .any(|text| text.contains("current commit"))
     });
 }

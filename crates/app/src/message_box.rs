@@ -1,6 +1,6 @@
 use crate::{
     button,
-    column::{in_column, text},
+    column::in_column,
     theme::{self, TypographyExt},
 };
 use gpui_kit::{
@@ -13,7 +13,6 @@ use gpui_kit::{
     div,
     prelude::FluentBuilder,
 };
-use std::sync::Arc;
 
 const FEWEST_LINES: usize = 1;
 const MOST_LINES: usize = 12;
@@ -80,20 +79,14 @@ impl MessageBox {
     }
 }
 
-pub fn footer<'a>(
-    problems: impl IntoIterator<Item = &'a Arc<str>>,
+pub fn footer(
+    notices: impl IntoIterator<Item = Div>,
     message: &Entity<MessageBox>,
     approval: Option<Div>,
     button: Button,
     cx: &App,
 ) -> Div {
     let palette = theme::palette(cx);
-    let problems = problems.into_iter().enumerate().map(|(index, problem)| {
-        div()
-            .pb_2()
-            .typography(theme::BODY)
-            .child(text(("problem", index), problem))
-    });
     let message_box = div()
         .flex()
         .flex_col()
@@ -113,7 +106,7 @@ pub fn footer<'a>(
                 .child(Textarea::new(&message.read(cx).text))
                 .child(div().flex().justify_end().child(button)),
         );
-    in_column(div().children(problems).child(message_box))
+    in_column(div().children(notices).child(message_box))
         .flex_none()
         .pt_2()
         .pb_5()
