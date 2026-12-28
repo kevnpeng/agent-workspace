@@ -11,7 +11,7 @@ A native macOS app. It runs each provider's official CLI as a child process and 
 | Area | Choice |
 |---|---|
 | Language | Rust |
-| Interface | [GPUI](https://github.com/zed-industries/gpui), through [GPUI Kit](https://github.com/longbridge/gpui-kit) |
+| Interface | [GPUI](https://github.com/zed-industries/gpui), through [GPUI Kit](https://github.com/longbridge/gpui-kit). It's the `gpui` crate. `gpui-fast` is in `Cargo.lock` too, but is never built. |
 | Async work | `tokio` |
 | Claude | `claude`, with `stream-json` input and output |
 | ChatGPT | `codex app-server` |
