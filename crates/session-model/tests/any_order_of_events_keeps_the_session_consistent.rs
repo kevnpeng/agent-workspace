@@ -36,7 +36,7 @@ events_of_every_kind! {
     Event::TurnStarted => [Event::TurnStarted],
     Event::Writing(_) => [Event::Writing("Hel".into())],
     Event::Replied(_) => [Event::Replied("Hello.".into())],
-    Event::Blocked(_) => [Event::Blocked("Tickets only please".into())],
+    Event::Blocked(_) => [Event::Blocked(Some("Tickets only please".into()))],
     Event::Failed(_) => [Event::Failed("A part is missing.".into())],
     Event::StepStarted { .. } => [
         started(STEP, run()),
@@ -53,6 +53,7 @@ events_of_every_kind! {
     Event::TurnEnded { .. } => [
         turn_ended(StartedBy::User, Outcome::Finished),
         turn_ended(StartedBy::User, Outcome::Stopped),
+        turn_ended(StartedBy::User, Outcome::Blocked),
         turn_ended(StartedBy::Agent, Outcome::Failed("It's busy.".into()))
     ],
     Event::ConversationLost { .. } => [Event::ConversationLost { reason: "It is gone.".into() }],

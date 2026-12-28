@@ -206,7 +206,7 @@ impl Session {
         let needs_review = self.needs_review;
         if !self.approvals.is_empty() {
             Activity::NeedsApproval
-        } else if self.is_in_a_turn() || !(needs_review || self.is_idle()) {
+        } else if self.is_in_a_turn() || self.only_works_in_the_background() {
             Activity::Working
         } else if let Some(Entry::Failure(_)) = self.entries().last() {
             Activity::Failed { needs_review }
@@ -249,6 +249,10 @@ impl Session {
 
     pub fn entries(&self) -> &[Entry] {
         self.history.loaded()
+    }
+
+    fn only_works_in_the_background(&self) -> bool {
+        !self.is_idle() && !self.needs_review
     }
 
     fn activity_to_save(&self) -> SavedActivity {
@@ -331,6 +335,7 @@ impl Session {
         let first_changed = match outcome {
             Outcome::Finished => self.history.settle(),
             Outcome::Stopped => self.history.settle_and_push(Entry::Stopped),
+            Outcome::Blocked => self.history.settle_and_push(Entry::Blocked(None)),
             Outcome::Failed(reason) => self.history.settle_and_push(Entry::Failure(reason)),
         };
         let still_unanswered = self.status == Status::Answering && started_by == StartedBy::Agent;

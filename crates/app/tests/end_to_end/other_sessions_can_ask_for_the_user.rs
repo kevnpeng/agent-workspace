@@ -135,7 +135,7 @@ async fn a_damaged_session_does_not_keep_the_others_closed(
     let window = start(&folder, after);
     let problem = [
         "This session can't be opened",
-        "Its saved messages are damaged. Your other sessions still work.",
+        "Its saved messages are damaged. The files it changed are in its worktree, and your other sessions still work.",
         "Details: an entry has no known kind",
         "Show worktree in Finder",
     ];

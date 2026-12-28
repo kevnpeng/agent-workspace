@@ -178,7 +178,7 @@ fn a_second_app_says_the_first_is_using_the_sessions(
     let window = start(&folder, second);
     let problem = [
         "Marimba is already open",
-        "Another copy is using your sessions. Quit it, then open Marimba again.",
+        "Another copy is using your sessions. Use that one, or quit both and open Marimba again.",
     ];
     assert_eq!(shown(window, second), problem);
 }

@@ -128,7 +128,11 @@ fn columns(entry: &Entry) -> Columns<'_> {
         },
         Entry::Writing(text) => written("reply", text),
         Entry::Reply(text) => written("reply", text),
-        Entry::Blocked(text) => written("blocked", text),
+        Entry::Blocked(reason) => Columns {
+            kind: "blocked",
+            text: reason.as_deref(),
+            ..Columns::default()
+        },
         Entry::Failure(text) => written(FAILURE, text),
         Entry::Stopped => marked("stopped"),
         Entry::CutOff => marked("cut off"),
@@ -190,7 +194,7 @@ fn entry(
             text: text()?,
         }),
         "reply" => Ok(Entry::Reply(text()?)),
-        "blocked" => Ok(Entry::Blocked(text()?)),
+        "blocked" => Ok(Entry::Blocked(row.get("text")?)),
         FAILURE => Ok(Entry::Failure(text()?)),
         "stopped" => Ok(Entry::Stopped),
         "cut off" => Ok(Entry::CutOff),

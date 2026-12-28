@@ -284,12 +284,15 @@ fn inputs(input: &Value) -> Vec<(&str, &Value)> {
 }
 
 fn shows(approval: &Approval, name: &str, value: &Value) -> bool {
-    let named = match name {
-        "dangerouslyDisableSandbox" => Some(Setting::OutsideTheSandbox),
-        "run_in_background" => Some(Setting::InTheBackground),
-        _ => None,
+    let named: &[Setting] = match name {
+        "dangerouslyDisableSandbox" => &[Setting::OutsideTheSandbox, Setting::SkipsAnySandbox],
+        "run_in_background" => &[Setting::InTheBackground],
+        _ => &[],
     };
-    if named.is_some_and(|setting| approval.settings.contains(&setting)) {
+    if named
+        .iter()
+        .any(|setting| approval.settings.contains(setting))
+    {
         return *value == Value::Bool(true);
     }
     let shown = format!(

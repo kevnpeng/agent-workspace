@@ -104,8 +104,8 @@ impl Worktree {
             .args(["--reason", BEING_MADE]);
         match work(what(&mut add), None, stop) {
             Ok(()) => Ok(None),
-            Err(error) if error.is_an_answer() && self.progress()? == Progress::HalfMade => {
-                Ok(Some(SetupProblem::HookFailed(error)))
+            Err(GitError::Refused(refusal)) if self.progress()? == Progress::HalfMade => {
+                Ok(Some(SetupProblem::HookFailed(refusal)))
             }
             Err(error) => Err(error),
         }

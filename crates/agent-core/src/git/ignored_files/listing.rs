@@ -1,5 +1,5 @@
 use crate::git::{
-    GitError, Stop,
+    GitError, Refusal, Stop,
     command::{ask_until_stopped, give_input},
 };
 use platform::folder;
@@ -44,7 +44,9 @@ impl Listing {
                 .filter_map(|path| path.strip_prefix(NOT_A_PATHSPEC))
                 .map(|path| folder::from_bytes(path.to_vec()))
                 .collect()),
-            Err(GitError::RefusedSilently(NONE_ARE_IGNORED)) => Ok(HashSet::new()),
+            Err(GitError::Refused(Refusal::Silent {
+                code: NONE_ARE_IGNORED,
+            })) => Ok(HashSet::new()),
             Err(error) => Err(error),
         }
     }

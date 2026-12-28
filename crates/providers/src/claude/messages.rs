@@ -35,6 +35,8 @@ pub enum System {
         content: String,
         #[serde(default)]
         prevent_continuation: bool,
+        #[serde(default, deserialize_with = "if_readable")]
+        prompt_submit_outcome: Option<EndOfPrompt>,
     },
     TaskNotification(BackgroundEnd),
     CompactBoundary,
@@ -150,9 +152,26 @@ pub struct ToolRequest {
 }
 
 #[derive(Deserialize)]
+pub struct EndOfPrompt {
+    pub kind: PromptEndedBy,
+    pub reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PromptEndedBy {
+    BlockedByHook,
+    StoppedByHook,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Deserialize)]
 pub enum ReasonType {
     #[serde(rename = "other")]
     Generic,
+    #[serde(rename = "sandboxOverride")]
+    LeavesTheSandbox,
     #[serde(other)]
     Specific,
 }

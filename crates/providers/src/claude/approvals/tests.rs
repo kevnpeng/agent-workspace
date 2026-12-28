@@ -121,6 +121,21 @@ fn a_reason_is_kept_unless_it_says_nothing() {
 }
 
 #[test]
+fn the_sandbox_is_only_named_when_it_is_known_to_be_on() {
+    for (kind, setting, reason) in [
+        ("sandboxOverride", Setting::OutsideTheSandbox, None),
+        ("other", Setting::SkipsAnySandbox, None),
+        ("hook", Setting::SkipsAnySandbox, Some("Deploys")),
+    ] {
+        let approval = asked(&json!({"tool_name": "Bash", "tool_use_id": "step",
+            "input": {"command": "ls", "dangerouslyDisableSandbox": true},
+            "decision_reason": "Deploys", "decision_reason_type": kind}));
+        assert_eq!(approval.settings, [setting], "{kind}");
+        assert_eq!(approval.reason.as_deref(), reason, "{kind}");
+    }
+}
+
+#[test]
 fn an_approval_shows_everything_it_would_allow() {
     let replace = |old: &str, new: &str, everywhere| Change::Replace {
         old: old.into(),
@@ -140,7 +155,7 @@ fn an_approval_shows_everything_it_would_allow() {
             json!({"command": "ls", "timeout": 5, "dangerouslyDisableSandbox": true}),
             Work::Run("ls".into()),
             None,
-            vec![Setting::OutsideTheSandbox],
+            vec![Setting::SkipsAnySandbox],
         ),
         (
             "Bash",

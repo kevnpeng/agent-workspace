@@ -41,7 +41,7 @@ async fn an_approval_draws_no_frames_while_it_waits(cx: &mut TestAppContext) {
     send("Ask about 1000 folders", window, cx);
     let command = format!("deploy{}", " folder".repeat(1_000));
     let scope = format!(
-        "\u{201c}Allow for this session\u{201d} covers any command starting with {command}, and work in /elsewhere as if it were part of the project."
+        "\u{201c}Allow for this session\u{201d} covers work in /elsewhere as if it were part of the project, and any command, sandboxed or not, starting with {command}."
     );
     let asking = [
         &["Ask about 1000 folders", "Run", &command, "waiting"][..],

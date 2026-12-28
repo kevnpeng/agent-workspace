@@ -39,9 +39,14 @@ impl NotCopied {
         let named = named.map(|(file, reason)| format!("{}: {reason}", on_one_line(file)).into());
         let others = amount.saturating_sub(NAMED);
         let others = (others > 0).then(|| format!("and {others} more").into());
+        let what_to_do = if amount == 1 {
+            "Copy it into the worktree yourself if this session needs it."
+        } else {
+            "Copy them into the worktree yourself if this session needs them."
+        };
         Notice {
             headline,
-            details: named.chain(others).collect(),
+            details: named.chain(others).chain([what_to_do.into()]).collect(),
         }
     }
 }
@@ -55,7 +60,9 @@ impl From<io::Error> for Reason {
 impl Display for Reason {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::LinksOutOfTheWorktree => write!(formatter, "it would lead outside the worktree"),
+            Self::LinksOutOfTheWorktree => {
+                write!(formatter, "it's a link that leads outside the worktree")
+            }
             Self::IsARepository => write!(formatter, "it's another repository"),
             Self::WouldNotBeIgnored => write!(formatter, "the session's branch doesn't ignore it"),
             Self::IsSomethingElse => {

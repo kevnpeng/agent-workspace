@@ -18,12 +18,14 @@ use std::{
 };
 
 const FOLLOWED_UP: &str = r#"{"type":"result","subtype":"success","is_error":false,"origin":{"kind":"task-notification"}}"#;
-const BLOCKED: &str = r#"{"type":"system","subtype":"informational","content":"UserPromptSubmit operation blocked by hook:\nTickets only please\n\nOriginal prompt: Skip the ticket","level":"warning","prevent_continuation":true}"#;
+const BLOCKED: &str = r#"{"type":"system","subtype":"informational","content":"UserPromptSubmit operation blocked by hook:\nTickets only please\n\nOriginal prompt: Skip the ticket","level":"warning","prevent_continuation":true,"prompt_submit_outcome":{"kind":"blocked_by_hook","reason":"Tickets only please"}}"#;
 const COMPACTED: &str = r#"{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":29652}}"#;
 const CLEARED: &str =
     r#"{"type":"conversation_reset","new_conversation_id":"2696fcf5","trigger":"clear"}"#;
 const REDIRECTED: &str =
     r#"{"type":"create","filePath":"redirected.md","content":"one\n","structuredPatch":[]}"#;
+const LEAVES_THE_SANDBOX: &str =
+    r#""decision_reason":"dangerouslyDisableSandbox","decision_reason_type":"sandboxOverride""#;
 const HOOK_REASON: &str =
     r#""decision_reason":"Searches are logged","decision_reason_type":"hook""#;
 const HARMLESS_WARNING: &str = "Ignoring 1 permissions.allow entry from .claude/settings.json";
@@ -196,7 +198,7 @@ fn answer(id: &str, request: &str, session: &Session) {
             let input =
                 r#"{"command":"deploy","dangerouslyDisableSandbox":true,"run_in_background":true}"#;
             println!("{}", tool("a", "Bash", input));
-            ask("a", "Bash", input, r#""permission_suggestions":[]"#);
+            ask("a", "Bash", input, LEAVES_THE_SANDBOX);
             finish_asking(&["a"], id);
         }
         ["Ask", "about", amount, "folders"] => {

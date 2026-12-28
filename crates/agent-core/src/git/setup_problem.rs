@@ -1,10 +1,10 @@
-use super::{GitError, ignored_files::NotCopied};
+use super::{GitError, Refusal, ignored_files::NotCopied};
 use crate::Notice;
 
 pub enum SetupProblem {
     NotFetched(GitError),
     StartedFromTheCheckout(Option<GitError>),
-    HookFailed(GitError),
+    HookFailed(Refusal),
     IgnoredFilesNotFound(GitError),
     IgnoredFilesNotCopied(NotCopied),
 }
@@ -22,10 +22,10 @@ impl SetupProblem {
                 "Marimba couldn't find origin's default branch.",
                 error.as_ref().map(first_line),
             ),
-            Self::HookFailed(error) => explained(
+            Self::HookFailed(refusal) => explained(
                 "The post-checkout hook failed",
                 "This session's worktree may not be fully set up.",
-                Some(what_the_hook_said(error)),
+                Some(what_the_hook_said(refusal)),
             ),
             Self::IgnoredFilesNotFound(error) => explained(
                 "Files such as .env may be missing",
@@ -47,22 +47,13 @@ fn explained(headline: &str, what_happened: &str, why: Option<String>) -> Notice
     }
 }
 
-fn what_the_hook_said(error: &GitError) -> String {
-    match error {
-        GitError::Refused(reason) => {
-            let reason = reason.lines().next().unwrap_or_default();
+fn what_the_hook_said(refusal: &Refusal) -> String {
+    match refusal {
+        Refusal::Said(reason) => {
+            let reason = reason.lines().next_back().unwrap_or_default();
             format!("The hook said: {reason}")
         }
-        GitError::RefusedSilently(code) => format!("The hook gave no reason (code {code})."),
-        GitError::NotStarted(_)
-        | GitError::Folder(_)
-        | GitError::WorktreeInclude(_)
-        | GitError::Killed(_)
-        | GitError::Unreadable
-        | GitError::TookTooLong
-        | GitError::Stopped
-        | GitError::NoCommits
-        | GitError::ProjectIsGone(_) => first_line(error),
+        Refusal::Silent { code } => format!("The hook gave no reason (code {code})."),
     }
 }
 

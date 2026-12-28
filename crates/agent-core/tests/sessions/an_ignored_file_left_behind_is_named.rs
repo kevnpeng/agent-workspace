@@ -23,11 +23,11 @@ fn links_are_copied_only_when_they_stay_in_the_project() {
     assert_eq!(target, Path::new("../../.env"));
     let notice = only_notice(&session);
     assert!(
-        notice.contains(".env.absolute: it would lead outside"),
+        notice.contains(".env.absolute: it's a link that leads outside"),
         "{notice}"
     );
     assert!(
-        notice.contains("apps/web/.env.up: it would lead outside"),
+        notice.contains("apps/web/.env.up: it's a link that leads outside"),
         "{notice}"
     );
 }
@@ -99,7 +99,7 @@ fn what_could_not_be_copied_is_named() {
         "{notice}"
     );
     assert!(notice.starts_with("5 ignored files weren't"), "{notice}");
-    assert!(notice.ends_with("\nand 2 more"), "{notice}");
+    assert!(notice.contains("\nand 2 more\nCopy them"), "{notice}");
 }
 
 #[test]
@@ -136,7 +136,10 @@ fn a_link_cannot_leave_through_another() {
     let session = begin(&folder);
     assert_eq!(copied(&session), [".env.here"]);
     let notice = only_notice(&session);
-    assert!(notice.contains(".env.out: it would lead"), "{notice}");
+    assert!(
+        notice.contains(".env.out: it's a link that leads outside"),
+        "{notice}"
+    );
 }
 
 #[test]

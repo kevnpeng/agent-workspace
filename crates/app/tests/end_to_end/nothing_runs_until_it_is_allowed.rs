@@ -17,7 +17,7 @@ const ASKING: [&str; 11] = [
     "Deny",
     "Allow for this session",
     "Allow once",
-    "\u{201c}Allow for this session\u{201d} covers any command starting with deploy, and work in /elsewhere as if it were part of the project.",
+    "\u{201c}Allow for this session\u{201d} covers work in /elsewhere as if it were part of the project, and any command, sandboxed or not, starting with deploy.",
 ];
 
 #[gpui_kit::test]
@@ -86,7 +86,7 @@ async fn a_double_click_answers_only_what_was_on_screen(cx: &mut TestAppContext)
         &["first", "?"],
         &ANSWERS,
         &[
-            "\u{201c}Allow for this session\u{201d} covers any command starting with first, and work in /elsewhere as if it were part of the project.",
+            "\u{201c}Allow for this session\u{201d} covers work in /elsewhere as if it were part of the project, and any command, sandboxed or not, starting with first.",
             "2 more requests after this one",
         ],
     ];
@@ -100,7 +100,7 @@ async fn a_double_click_answers_only_what_was_on_screen(cx: &mut TestAppContext)
         &["second", "?"],
         &ANSWERS,
         &[
-            "\u{201c}Allow for this session\u{201d} covers any command starting with second, and work in /elsewhere as if it were part of the project.",
+            "\u{201c}Allow for this session\u{201d} covers work in /elsewhere as if it were part of the project, and any command, sandboxed or not, starting with second.",
             "1 more request after this one",
         ],
     ];
@@ -204,7 +204,7 @@ async fn a_long_command_is_shown_in_full_before_it_runs(cx: &mut TestAppContext)
     send("Ask about 1000 folders", window, cx);
     let command = format!("deploy{}", " folder".repeat(1_000));
     let scope = format!(
-        "\u{201c}Allow for this session\u{201d} covers any command starting with {command}, and work in /elsewhere as if it were part of the project."
+        "\u{201c}Allow for this session\u{201d} covers work in /elsewhere as if it were part of the project, and any command, sandboxed or not, starting with {command}."
     );
     let asking = [
         &["Ask about 1000 folders", "Run", &command, "waiting"][..],
@@ -223,7 +223,7 @@ async fn a_command_too_long_to_show_says_how_much_is_missing(cx: &mut TestAppCon
     send("Ask about 3000 folders", window, cx);
     let command = format!("deploy{}", " folder".repeat(3_000));
     let scope = format!(
-        "\u{201c}Allow for this session\u{201d} covers any command starting with {command}, and work in /elsewhere as if it were part of the project."
+        "\u{201c}Allow for this session\u{201d} covers work in /elsewhere as if it were part of the project, and any command, sandboxed or not, starting with {command}."
     );
     let shown_scope: String = scope.chars().take(20_000).collect();
     let asking = [
@@ -231,7 +231,7 @@ async fn a_command_too_long_to_show_says_how_much_is_missing(cx: &mut TestAppCon
         &["Run this command?"],
         &ANSWERS,
         &[&command[..20_000], "1006 more characters aren't shown"],
-        &[&shown_scope, "1123 more characters aren't shown"],
+        &[&shown_scope, "1142 more characters aren't shown"],
     ];
     wait_until_shown(&asking.concat(), window, cx).await;
 }

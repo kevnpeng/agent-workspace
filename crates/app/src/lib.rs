@@ -7,6 +7,7 @@ mod message_box;
 mod message_screen;
 mod new_session;
 mod notice;
+mod scrolling;
 mod session_list;
 mod startup;
 mod storage_writer;

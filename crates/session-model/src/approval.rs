@@ -32,6 +32,7 @@ pub enum Change {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Setting {
     OutsideTheSandbox,
+    SkipsAnySandbox,
     InTheBackground,
     Other { name: Arc<str>, value: Arc<str> },
 }

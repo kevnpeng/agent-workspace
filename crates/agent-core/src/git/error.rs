@@ -7,12 +7,17 @@ use std::{
 };
 
 #[derive(Debug)]
+pub enum Refusal {
+    Said(String),
+    Silent { code: i32 },
+}
+
+#[derive(Debug)]
 pub enum GitError {
     NotStarted(io::Error),
     Folder(io::Error),
     WorktreeInclude(io::Error),
-    Refused(String),
-    RefusedSilently(i32),
+    Refused(Refusal),
     Killed(ExitStatus),
     Unreadable,
     TookTooLong,
@@ -24,7 +29,7 @@ pub enum GitError {
 impl GitError {
     pub fn is_an_answer(&self) -> bool {
         match self {
-            Self::Refused(_) | Self::RefusedSilently(_) => true,
+            Self::Refused(_) => true,
             Self::NotStarted(_)
             | Self::Folder(_)
             | Self::WorktreeInclude(_)
@@ -46,8 +51,10 @@ impl Display for GitError {
             Self::WorktreeInclude(error) => {
                 write!(formatter, "Its .worktreeinclude couldn't be read: {error}.")
             }
-            Self::Refused(reason) => write!(formatter, "Git said: {reason}"),
-            Self::RefusedSilently(code) => write!(formatter, "Git gave no reason (code {code})."),
+            Self::Refused(Refusal::Said(reason)) => write!(formatter, "Git said: {reason}"),
+            Self::Refused(Refusal::Silent { code }) => {
+                write!(formatter, "Git gave no reason (code {code}).")
+            }
             Self::Killed(status) => write!(formatter, "Git stopped unexpectedly ({status})."),
             Self::Unreadable => write!(formatter, "Marimba couldn't read Git's answer."),
             Self::TookTooLong => write!(formatter, "Git took too long."),

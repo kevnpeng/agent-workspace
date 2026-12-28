@@ -15,7 +15,7 @@ pub fn primary(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &Ap
         .typography(theme::UI_STRONG)
         .text_color(palette.on_primary)
         .hover(move |style| style.opacity(0.9))
-        .focus_visible(move |style| style.border_1().border_color(palette.on_surface))
+        .focus_visible(move |style| style.border_1().border_color(palette.on_primary))
 }
 
 pub fn secondary(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &App) -> Button {

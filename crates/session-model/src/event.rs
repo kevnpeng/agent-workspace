@@ -17,7 +17,7 @@ pub enum Event {
     TurnStarted,
     Writing(String),
     Replied(Arc<str>),
-    Blocked(Arc<str>),
+    Blocked(Option<Arc<str>>),
     Failed(Arc<str>),
     StepStarted {
         id: Arc<str>,
@@ -51,6 +51,7 @@ pub enum Event {
 pub enum Outcome {
     Finished,
     Stopped,
+    Blocked,
     Failed(Arc<str>),
 }
 

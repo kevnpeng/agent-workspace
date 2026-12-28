@@ -1,6 +1,6 @@
 use super::{activity, formatted_replies::FormattedReplies};
 use crate::{
-    column::{in_column, text},
+    column::{TURN_NUMBER_WIDTH, in_column, text},
     theme::{self, Palette, TypographyExt},
 };
 use gpui_kit::{
@@ -9,7 +9,6 @@ use gpui_kit::{
 use session_model::{Entry, Session};
 use std::sync::Arc;
 
-const NUMBER_WIDTH: Pixels = px(34.);
 const TURN_SPACING: Pixels = px(28.);
 const ENTRY_SPACING: Pixels = px(12.);
 const STEP_SPACING: Pixels = px(5.);
@@ -56,7 +55,10 @@ pub fn row(
             )
         }
         Entry::Blocked(reason) => {
-            let reason = format!("A hook stopped this: {reason}");
+            let reason = match reason {
+                Some(reason) => format!("A hook stopped this: {reason}"),
+                None => "A hook stopped this.".into(),
+            };
             explained(
                 activity::labelled("Blocked", muted),
                 position,
@@ -106,7 +108,7 @@ fn beside_the_number(
         .child(
             div()
                 .flex_none()
-                .w(NUMBER_WIDTH)
+                .w(TURN_NUMBER_WIDTH)
                 .typography(theme::UI)
                 .line_height(first_line)
                 .text_color(palette.on_surface_muted)
@@ -143,20 +145,14 @@ fn reply(text: impl IntoElement) -> Div {
 }
 
 fn end(session: &Session, last: Option<&Entry>, palette: Palette) -> Div {
-    let end = div().pb(theme::SPACING_LG);
-    in_column(
-        if session.is_in_a_turn() && session.approvals().is_empty() {
-            let working = activity::labelled("Working", palette.on_surface_muted);
-            end.pt(ENTRY_SPACING).child(beside_the_number(
-                last,
-                theme::UI.line_height,
-                working,
-                palette,
-            ))
-        } else {
-            end
-        },
-    )
+    let is_working = session.is_in_a_turn() && session.approvals().is_empty();
+    let working = if is_working {
+        activity::labelled("Working", palette.on_surface_muted)
+    } else {
+        div()
+    };
+    let working = beside_the_number(last, theme::UI.line_height, working, palette);
+    in_column(working.pt(ENTRY_SPACING).pb(theme::SPACING_LG))
 }
 
 fn space_between(earlier: Option<&Entry>, entry: &Entry) -> Pixels {

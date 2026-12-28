@@ -150,7 +150,10 @@ impl LiveSession {
     }
 
     pub fn can_be_reloaded(&self) -> bool {
-        self.is_resting() && self.state.allowed().is_empty() && self.storage.has_written(self.id)
+        self.is_resting()
+            && self.setup_notices.is_empty()
+            && self.state.allowed().is_empty()
+            && self.storage.has_written(self.id)
     }
 
     pub fn send(&mut self, request: &str) -> Option<Sent> {

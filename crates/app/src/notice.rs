@@ -1,11 +1,9 @@
 use crate::{
-    column::text,
+    column::{TURN_NUMBER_WIDTH, text},
     theme::{self, TypographyExt},
 };
 use agent_core::Notice;
-use gpui_kit::{App, Div, ParentElement, Pixels, SharedString, Styled, base::Button, div, px};
-
-const LEVEL_WITH_THE_REPLIES: Pixels = px(34.);
+use gpui_kit::{App, Div, ParentElement, SharedString, Styled, base::Button, div};
 
 pub fn notice(
     id: &str,
@@ -22,7 +20,7 @@ pub fn notice(
         .flex()
         .items_start()
         .gap(theme::SPACING_MD)
-        .pl(LEVEL_WITH_THE_REPLIES)
+        .pl(TURN_NUMBER_WIDTH)
         .py_3()
         .border_t_1()
         .border_color(palette.line)

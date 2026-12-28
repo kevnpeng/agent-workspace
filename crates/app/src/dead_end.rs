@@ -36,7 +36,7 @@ impl DeadEnd {
         match error {
             StorageError::InUse => Self {
                 title: "Marimba is already open",
-                advice: "Another copy is using your sessions. Quit it, then open Marimba again."
+                advice: "Another copy is using your sessions. Use that one, or quit both and open Marimba again."
                     .into(),
                 detail: None,
                 in_finder: None,
@@ -44,7 +44,7 @@ impl DeadEnd {
             StorageError::InUseByAgent { process_id } => Self {
                 title: "An agent is still running from last time",
                 advice: format!(
-                    "Marimba couldn't stop {agent_name}. End process {process_id} in Activity Monitor, then open Marimba again."
+                    "Marimba couldn't stop {agent_name}. End process {process_id} in Activity Monitor, then quit Marimba and open it again."
                 )
                 .into(),
                 detail: None,
@@ -55,20 +55,23 @@ impl DeadEnd {
                 "Open them with that version, or move the file elsewhere to start fresh.",
                 shown_file.to_string(),
             ),
-            StorageError::Damaged(_) | StorageError::Folder(_) | StorageError::Database(_) => {
-                with_the_file(
-                    "Your sessions can't be opened",
-                    "Marimba couldn't read the file they're saved in.",
-                    format!("{shown_file}: {error}"),
-                )
-            }
+            StorageError::Folder(_) => with_the_file(
+                "Your sessions can't be opened",
+                "Marimba couldn't create the folder it saves them in.",
+                format!("{shown_file}: {error}"),
+            ),
+            StorageError::Damaged(_) | StorageError::Database(_) => with_the_file(
+                "Your sessions can't be opened",
+                "Marimba couldn't read the file they're saved in. Restore it from a backup, or move it elsewhere to start fresh.",
+                format!("{shown_file}: {error}"),
+            ),
         }
     }
 
     pub fn unreadable_session(error: &StorageError, worktree: &Arc<Path>) -> Self {
         let (advice, detail) = match error {
             StorageError::Damaged(problem) => (
-                "Its saved messages are damaged. Your other sessions still work.",
+                "Its saved messages are damaged. The files it changed are in its worktree, and your other sessions still work.",
                 format!("Details: {problem}"),
             ),
             StorageError::InUse

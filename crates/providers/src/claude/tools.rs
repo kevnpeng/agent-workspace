@@ -138,7 +138,7 @@ fn change(tool: &str, input: &Value) -> Option<(Change, Inputs)> {
 
 fn settings_except(shown: &[&str], tool: &str, input: &Value) -> Vec<Setting> {
     let setting = |name: &str, value: &Value| match (tool, name, value) {
-        ("Bash", "dangerouslyDisableSandbox", Value::Bool(true)) => Setting::OutsideTheSandbox,
+        ("Bash", "dangerouslyDisableSandbox", Value::Bool(true)) => Setting::SkipsAnySandbox,
         ("Bash" | "Agent", "run_in_background", Value::Bool(true)) => Setting::InTheBackground,
         _ => Setting::Other {
             name: name.into(),

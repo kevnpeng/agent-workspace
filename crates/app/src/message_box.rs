@@ -80,7 +80,7 @@ impl MessageBox {
 }
 
 pub fn footer(
-    notices: impl IntoIterator<Item = Div>,
+    notices: Option<Div>,
     message: &Entity<MessageBox>,
     approval: Option<Div>,
     button: Button,

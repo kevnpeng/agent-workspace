@@ -37,6 +37,9 @@ pub fn consequences(settings: &[Setting]) -> Option<String> {
             Setting::OutsideTheSandbox => {
                 Some("The sandbox won't limit which files or sites it can reach.")
             }
+            Setting::SkipsAnySandbox => {
+                Some("It asks to skip Claude Code's sandbox, if one is on.")
+            }
             Setting::InTheBackground => Some("It keeps running in the background."),
             Setting::Other { .. } => None,
         })
@@ -70,23 +73,26 @@ pub fn listed(settings: &[Setting]) -> String {
         .iter()
         .filter_map(|setting| match setting {
             Setting::Other { name, value } => Some(format!("{name}: {value}")),
-            Setting::OutsideTheSandbox | Setting::InTheBackground => None,
+            Setting::OutsideTheSandbox | Setting::SkipsAnySandbox | Setting::InTheBackground => {
+                None
+            }
         })
         .collect();
     lines.join("\n")
 }
 
 pub fn session_scope(grants: &[Grant]) -> Option<String> {
-    match grants {
-        [] | [Grant::ThisCommand(_)] => None,
-        _ => {
-            let covered: Vec<_> = grants.iter().map(described).collect();
-            Some(format!(
-                "\u{201c}Allow for this session\u{201d} covers {}.",
-                covered.join(", and ")
-            ))
-        }
-    }
+    let (commands, others): (Vec<_>, Vec<_>) = grants.iter().partition(|grant| match grant {
+        Grant::ThisCommand(_) | Grant::Run(_) => true,
+        Grant::Read(_) | Grant::Use { .. } | Grant::ChangeFiles | Grant::WorkIn(_) => false,
+    });
+    let covered: Vec<_> = others.into_iter().chain(commands).map(described).collect();
+    (!covered.is_empty()).then(|| {
+        format!(
+            "\u{201c}Allow for this session\u{201d} covers {}.",
+            covered.join(", and ")
+        )
+    })
 }
 
 pub fn others_waiting(amount: usize) -> Option<String> {
@@ -99,10 +105,15 @@ pub fn others_waiting(amount: usize) -> Option<String> {
 
 fn described(grant: &Grant) -> String {
     match grant {
-        Grant::ThisCommand(_) => "this command".into(),
+        Grant::ThisCommand(_) => "this command, sandboxed or not".into(),
         Grant::Run(pattern) => match pattern.strip_suffix(" *") {
-            Some(start) if !start.contains('*') => format!("any command starting with {start}"),
-            Some(_) | None => format!("commands matching {pattern}"),
+            Some(start) if !start.contains('*') => {
+                format!("any command, sandboxed or not, starting with {start}")
+            }
+            Some(_) | None if pattern.contains('*') => {
+                format!("any command, sandboxed or not, matching {pattern}")
+            }
+            Some(_) | None => format!("the command {pattern}, sandboxed or not"),
         },
         Grant::Read(pattern) => format!("reading {pattern}"),
         Grant::Use {
@@ -147,24 +158,33 @@ mod tests {
     }
 
     #[test]
-    fn the_session_scope_shows_whenever_it_is_wider_than_the_question() {
+    fn the_session_scope_names_everything_it_allows() {
         for (grants, shown) in [
             (vec![], None),
-            (vec![Grant::ThisCommand("npm test".into())], None),
+            (
+                vec![Grant::ThisCommand("npm test".into())],
+                Some("this command, sandboxed or not"),
+            ),
+            (
+                vec![Grant::Run("make".into())],
+                Some("the command make, sandboxed or not"),
+            ),
             (
                 vec![Grant::Run("rm *".into())],
-                Some("any command starting with rm"),
+                Some("any command, sandboxed or not, starting with rm"),
             ),
             (
                 vec![Grant::Run("rm * /b *".into())],
-                Some("commands matching rm * /b *"),
+                Some("any command, sandboxed or not, matching rm * /b *"),
             ),
             (
                 vec![
                     Grant::ThisCommand("touch /b/c".into()),
                     Grant::WorkIn("/b".into()),
                 ],
-                Some("this command, and work in /b as if it were part of the project"),
+                Some(
+                    "work in /b as if it were part of the project, and this command, sandboxed or not",
+                ),
             ),
             (
                 vec![Grant::ChangeFiles],
@@ -191,6 +211,11 @@ mod tests {
                 vec![Setting::InTheBackground],
                 "?",
                 Some("It keeps running in the background."),
+            ),
+            (
+                vec![Setting::SkipsAnySandbox],
+                "?",
+                Some("It asks to skip Claude Code's sandbox, if one is on."),
             ),
             (
                 vec![other, Setting::OutsideTheSandbox],

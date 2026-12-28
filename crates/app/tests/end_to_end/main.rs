@@ -6,6 +6,7 @@ mod a_missed_result_does_not_look_like_running;
 mod a_project_can_be_opened_at_launch;
 mod a_setup_problem_shows_until_it_is_dismissed;
 mod an_agent_that_outlived_the_app_is_ended;
+mod answers_fit_the_smallest_window;
 mod driver;
 mod idle_agents_are_stopped;
 mod idle_app_draws_no_frames;

@@ -1,5 +1,6 @@
 mod approval_requests;
 mod changed_fields;
+mod hooks;
 mod resuming;
 
 use super::*;
@@ -211,28 +212,6 @@ fn a_result_from_nobody_else_answers_the_message() {
 }
 
 #[test]
-fn a_message_a_hook_blocks_says_why() {
-    for (line, event) in [
-        (
-            r#"{"type":"system","subtype":"informational","content":"UserPromptSubmit operation blocked by hook:\nTickets only please\n\n\nOriginal prompt: Say hi","level":"warning","prevent_continuation":true}"#,
-            Event::Blocked("Tickets only please".into()),
-        ),
-        (
-            r#"{"type":"system","subtype":"informational","content":"Operation stopped by hook: Office hours only","level":"warning","prevent_continuation":true}"#,
-            Event::Blocked("Office hours only".into()),
-        ),
-        (
-            r#"{"type":"system","subtype":"informational","content":"Not now","level":"warning","prevent_continuation":true}"#,
-            Event::Failed("Not now".into()),
-        ),
-    ] {
-        assert_eq!(read(line), [event], "{line}");
-    }
-    let only_news = r#"{"type":"system","subtype":"informational","content":"PostToolUse:Bash says: formatted","level":"info"}"#;
-    assert_eq!(read(only_news), []);
-}
-
-#[test]
 fn a_failure_is_told_once_with_its_reason() {
     let repeated = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Busy"}]},"error":"server_error"}"#;
     assert_eq!(read(repeated), []);
@@ -252,10 +231,6 @@ fn a_failure_is_told_once_with_its_reason() {
         (
             r#"{"type":"result","subtype":"success","is_error":true,"api_error":"no_credential","result":"Not logged in"}"#,
             NOT_SIGNED_IN,
-        ),
-        (
-            r#"{"type":"result","subtype":"success","is_error":false,"result":"","terminal_reason":"hook_stopped"}"#,
-            STOPPED_BY_A_HOOK,
         ),
     ] {
         let started_by = StartedBy::User;

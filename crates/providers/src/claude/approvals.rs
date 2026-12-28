@@ -2,19 +2,28 @@ use super::{
     messages::{Behavior, Mode, Permission, ReasonType, Rule, ToolRequest},
     tools::{self, Described, ProjectFolder},
 };
-use session_model::{Action, Approval, AskedBy, Grant, Work};
+use session_model::{Action, Approval, AskedBy, Grant, Setting, Work};
 use std::sync::Arc;
 
 pub fn approval(id: String, request: ToolRequest, folder: &ProjectFolder) -> Approval {
-    let reason = match request.decision_reason_type {
-        Some(ReasonType::Generic) => None,
-        Some(ReasonType::Specific) | None => request.decision_reason,
-    };
     let Described {
         action,
         change,
-        settings,
+        mut settings,
     } = tools::describe(&request.tool_name, &request.input, folder);
+    let skips_a_sandbox = settings
+        .iter_mut()
+        .find(|setting| **setting == Setting::SkipsAnySandbox);
+    let reason = match (request.decision_reason_type, skips_a_sandbox) {
+        (Some(ReasonType::Generic), _) => None,
+        (Some(ReasonType::LeavesTheSandbox), Some(setting)) => {
+            *setting = Setting::OutsideTheSandbox;
+            None
+        }
+        (Some(ReasonType::LeavesTheSandbox | ReasonType::Specific) | None, _) => {
+            request.decision_reason
+        }
+    };
     let for_session = if request.suppress_always_allow_rule {
         Vec::new()
     } else {

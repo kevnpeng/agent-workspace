@@ -68,6 +68,8 @@ fn every_kind_of_entry_comes_back_as_it_was() {
         Entry::MemoryChange(MemoryChange::Cleared),
         Entry::MemoryChange(MemoryChange::Compacted),
         Entry::Failure("It stopped.".into()),
+        Entry::Blocked(Some("Tickets only please".into())),
+        Entry::Blocked(None),
         Entry::Stopped,
         Entry::CutOff,
     ];
@@ -245,6 +247,46 @@ fn every_session_is_listed_with_its_first_line() {
     });
     storage.write().expect("the sessions are saved");
     assert_eq!(storage.sessions().expect("they are listed"), expected);
+}
+
+#[test]
+fn a_session_that_ended_in_a_failure_is_listed_as_failed() {
+    let file = File::new("listed-failures");
+    let storage = file.open();
+    let failure = || Entry::Failure("It stopped.".into());
+    let listed = [
+        (vec![request(1), failure()], SavedActivity::NeedsReview),
+        (vec![request(1), failure()], SavedActivity::Quiet),
+        (
+            vec![request(1), failure(), request(2)],
+            SavedActivity::Quiet,
+        ),
+        (
+            vec![request(1), Entry::Blocked(None)],
+            SavedActivity::NeedsReview,
+        ),
+    ]
+    .map(|(entries, activity)| {
+        let id = storage.new_session();
+        let mut session = unsaved(entries);
+        session.progress.activity = activity;
+        change(&storage, id, session);
+        storage.write().expect("the session is saved");
+        let sessions = storage.sessions().expect("they are listed");
+        let summary = sessions.into_iter().find(|summary| summary.id == id);
+        summary.expect("it is listed").activity
+    });
+    assert_eq!(
+        listed,
+        [
+            Activity::Failed { needs_review: true },
+            Activity::Failed {
+                needs_review: false
+            },
+            Activity::Quiet,
+            Activity::NeedsReview,
+        ]
+    );
 }
 
 #[test]

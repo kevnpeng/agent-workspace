@@ -14,7 +14,7 @@ pub enum Entry {
     MemoryChange(MemoryChange),
     Stopped,
     CutOff,
-    Blocked(Arc<str>),
+    Blocked(Option<Arc<str>>),
     Failure(Arc<str>),
 }
 

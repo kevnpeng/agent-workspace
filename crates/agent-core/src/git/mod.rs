@@ -9,7 +9,7 @@ mod setup_problem;
 mod stop;
 mod worktree;
 
-pub use error::GitError;
+pub use error::{GitError, Refusal};
 pub use project::Project;
 pub use setup_problem::SetupProblem;
 pub use stop::Stop;

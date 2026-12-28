@@ -23,6 +23,7 @@ const ROW_HEIGHT: Pixels = px(32.);
 const STATUS_HEIGHT: Pixels = px(20.);
 const PLUS_SIZE: Pixels = px(11.);
 const PLUS_LINE: Pixels = px(1.);
+const ROW: &str = "session-row";
 const ROWS_KEPT_ABOVE: usize = 1;
 
 impl Workspace {
@@ -149,6 +150,8 @@ fn session(
         .h(ROW_HEIGHT)
         .px(theme::SPACING_SM)
         .rounded(theme::ROUNDED_SM)
+        .typography(theme::UI)
+        .group(ROW)
         .hover(move |style| style.bg(palette.surface_selected))
         .focus_visible(move |style| style.border_1().border_color(palette.on_surface))
         .when(is_shown, |row| {
@@ -184,7 +187,11 @@ fn status(activity: Activity, label: SharedString, is_shown: bool, palette: Pale
         Activity::Working | Activity::Quiet if is_shown => {
             status.text_color(palette.on_surface_secondary)
         }
-        Activity::Working | Activity::Quiet => status.text_color(palette.on_surface_muted),
+        Activity::Working | Activity::Quiet => status
+            .text_color(palette.on_surface_muted)
+            .group_hover(ROW, move |style| {
+                style.text_color(palette.on_surface_secondary)
+            }),
     };
     status.child(div().child(label.clone()).test_text(label))
 }

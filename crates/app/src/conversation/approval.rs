@@ -2,13 +2,11 @@ mod visible_text;
 mod wording;
 
 use crate::{
-    button, column,
+    button, column, scrolling,
     theme::{self, Palette, TypographyExt},
 };
 use gpui_kit::{
-    App, Div, InteractiveElement, IntoElement, ParentElement, Pixels, ScrollHandle, SharedString,
-    StatefulInteractiveElement, Styled, Window,
-    base::{Scrollbar, ScrollbarMode, TestTextExt},
+    App, Div, IntoElement, ParentElement, Pixels, SharedString, Styled, Window, base::TestTextExt,
     div, px,
 };
 use session_model::{Answer, Approval, AskedBy};
@@ -20,7 +18,10 @@ const LONGEST_NAMED_IN_THE_QUESTION: usize = 80;
 const MOST_CHARACTERS: usize = 20_000;
 const NARROWEST_QUESTION: Pixels = px(200.);
 const TALLEST_CODE: Pixels = px(240.);
+const ROOM_WITHOUT_CODE: Pixels = px(300.);
+const MOST_FOR_CODE: f32 = 0.6;
 const TALLEST_NOTE: Pixels = px(60.);
+const MOST_FOR_A_NOTE: f32 = 0.1;
 const INNER_CORNER: Pixels = px(7.);
 
 enum BlockLook {
@@ -176,27 +177,18 @@ fn block(
 ) -> Div {
     let palette = theme::palette(cx);
     let VisibleText { text, left_out } = shown;
+    let height = window.viewport_size().height;
     let (tallest, content) = match look {
-        BlockLook::Code => (TALLEST_CODE, code(text, palette)),
-        BlockLook::Note => (TALLEST_NOTE, note(text, palette).pr_3()),
+        BlockLook::Code => (
+            TALLEST_CODE.min((height - ROOM_WITHOUT_CODE) * MOST_FOR_CODE),
+            code(text, palette),
+        ),
+        BlockLook::Note => (
+            TALLEST_NOTE.min(height * MOST_FOR_A_NOTE),
+            note(text, palette).pr_3(),
+        ),
     };
-    let position = window.use_keyed_state(id.clone(), cx, |_, _| ScrollHandle::new());
-    let position = position.read(cx).clone();
-    let scrollbar = Scrollbar::vertical(&position)
-        .id(SharedString::from(format!("{id} scrollbar")))
-        .mode(ScrollbarMode::Always)
-        .styles(move |styles| styles.thumb(|thumb| thumb.bg(palette.on_surface_muted)));
-    let scrolling = div()
-        .relative()
-        .child(
-            div()
-                .id(id)
-                .max_h(tallest)
-                .overflow_y_scroll()
-                .track_scroll(&position)
-                .child(content),
-        )
-        .child(div().absolute().inset_0().child(scrollbar));
+    let scrolling = scrolling::at_most(tallest, id, content, window, cx);
     let cut =
         (left_out > 0).then(|| note(format!("{left_out} more characters aren't shown"), palette));
     div()

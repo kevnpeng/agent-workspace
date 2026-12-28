@@ -1,4 +1,4 @@
-use super::{GitError, Stop};
+use super::{GitError, Refusal, Stop};
 use std::{
     env,
     fs::{self, File},
@@ -115,7 +115,7 @@ fn check(status: ExitStatus, complaint: &[u8]) -> Result<(), GitError> {
     let complaint = String::from_utf8_lossy(complaint);
     Err(match (status.code(), complaint.trim()) {
         (None, _) => GitError::Killed(status),
-        (Some(code), "") => GitError::RefusedSilently(code),
-        (Some(_), complaint) => GitError::Refused(complaint.to_owned()),
+        (Some(code), "") => GitError::Refused(Refusal::Silent { code }),
+        (Some(_), complaint) => GitError::Refused(Refusal::Said(complaint.to_owned())),
     })
 }

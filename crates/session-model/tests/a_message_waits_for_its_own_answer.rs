@@ -75,14 +75,14 @@ fn a_failed_turn_says_why_and_can_be_followed_by_another() {
 fn a_blocked_message_does_not_end_the_turn() {
     let mut session = Session::start("one".into());
     session.apply(Event::TurnStarted);
-    session.apply(Event::Blocked("Tickets only please".into()));
+    session.apply(Event::Blocked(Some("Tickets only please".into())));
     assert!(session.is_in_a_turn());
 
     session.apply(FINISHED_ANSWER);
     assert!(!session.is_in_a_turn());
     assert_eq!(
         session.entries()[1..],
-        [Entry::Blocked("Tickets only please".into())]
+        [Entry::Blocked(Some("Tickets only please".into()))]
     );
 }
 
