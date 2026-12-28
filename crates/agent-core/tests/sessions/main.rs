@@ -1,4 +1,6 @@
 mod a_session_gets_its_own_worktree;
 mod a_session_needs_no_interface;
+mod a_worktree_has_the_ignored_files_it_needs;
 mod a_worktree_that_goes_wrong_says_so;
+mod an_ignored_file_left_behind_is_named;
 mod folder;

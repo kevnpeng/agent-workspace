@@ -10,6 +10,7 @@ use std::{
 pub enum GitError {
     NotStarted(io::Error),
     Folder(io::Error),
+    WorktreeInclude(io::Error),
     Refused(String),
     RefusedSilently(i32),
     Killed(ExitStatus),
@@ -26,6 +27,7 @@ impl GitError {
             Self::Refused(_) | Self::RefusedSilently(_) => true,
             Self::NotStarted(_)
             | Self::Folder(_)
+            | Self::WorktreeInclude(_)
             | Self::Killed(_)
             | Self::Unreadable
             | Self::TookTooLong
@@ -41,6 +43,9 @@ impl Display for GitError {
         match self {
             Self::NotStarted(error) => write!(formatter, "Marimba couldn't run Git: {error}."),
             Self::Folder(error) => write!(formatter, "Its folder couldn't be created: {error}."),
+            Self::WorktreeInclude(error) => {
+                write!(formatter, "Its .worktreeinclude couldn't be read: {error}.")
+            }
             Self::Refused(reason) => write!(formatter, "Git said: {reason}"),
             Self::RefusedSilently(code) => write!(formatter, "Git gave no reason (code {code})."),
             Self::Killed(status) => write!(formatter, "Git stopped unexpectedly ({status})."),

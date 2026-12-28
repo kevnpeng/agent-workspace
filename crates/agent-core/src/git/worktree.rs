@@ -1,6 +1,7 @@
 use super::{
     GitError, Notice, Project, Stop,
     command::{ask, git, work},
+    ignored_files,
     listed::worktrees,
 };
 use std::{
@@ -69,7 +70,7 @@ impl Worktree {
         if let Some(parent) = self.folder.parent() {
             fs::create_dir_all(parent).map_err(GitError::Folder)?;
         }
-        let notices = if self.has_commit(&format!("refs/heads/{branch}"))? {
+        let mut notices: Vec<Notice> = if self.has_commit(&format!("refs/heads/{branch}"))? {
             let hook_failed = self.add(|add| add.arg(&*self.folder).arg(&branch), stop)?;
             hook_failed.into_iter().collect()
         } else {
@@ -81,6 +82,11 @@ impl Worktree {
             )?;
             start.notice.into_iter().chain(hook_failed).collect()
         };
+        notices.extend(ignored_files::copy(
+            self.project.folder(),
+            &self.folder,
+            stop,
+        )?);
         ask(self.git().args(["worktree", "unlock"]).arg(&*self.folder))?;
         if stop.is_asked() {
             return Err(GitError::Stopped);
