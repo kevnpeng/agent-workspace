@@ -80,7 +80,7 @@ pub fn describe(tool: &str, input: &Value, folder: &ProjectFolder) -> Described 
     Described {
         action,
         change,
-        settings: settings_except(&shown, input),
+        settings: settings_except(&shown, tool, input),
     }
 }
 
@@ -136,12 +136,16 @@ fn change(tool: &str, input: &Value) -> Option<(Change, Inputs)> {
     }
 }
 
-fn settings_except(shown: &[&str], input: &Value) -> Vec<Setting> {
-    let setting = |name: &str, value: &Value| Setting {
-        name: name.into(),
-        value: value
-            .as_str()
-            .map_or_else(|| value.to_string().into(), Arc::from),
+fn settings_except(shown: &[&str], tool: &str, input: &Value) -> Vec<Setting> {
+    let setting = |name: &str, value: &Value| match (tool, name, value) {
+        ("Bash", "dangerouslyDisableSandbox", Value::Bool(true)) => Setting::OutsideTheSandbox,
+        ("Bash" | "Agent", "run_in_background", Value::Bool(true)) => Setting::InTheBackground,
+        _ => Setting::Other {
+            name: name.into(),
+            value: value
+                .as_str()
+                .map_or_else(|| value.to_string().into(), Arc::from),
+        },
     };
     match input {
         Value::Object(inputs) => inputs

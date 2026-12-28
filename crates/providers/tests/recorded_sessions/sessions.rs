@@ -230,10 +230,7 @@ fn working_in_the_background() -> Session {
             Event::TurnStarted,
             started("build", run(BUILD)),
             Event::ApprovalRequested(Approval {
-                settings: vec![Setting {
-                    name: "run_in_background".into(),
-                    value: "true".into(),
-                }],
+                settings: vec![Setting::InTheBackground],
                 ..approval("build", run(BUILD), Grant::ThisCommand(BUILD.into()))
             }),
             Event::BackgroundTasks { running: 1 },

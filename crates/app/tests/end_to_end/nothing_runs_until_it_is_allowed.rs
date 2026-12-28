@@ -17,7 +17,7 @@ const ASKING: [&str; 11] = [
     "Deny",
     "Allow for this session",
     "Allow once",
-    "For this session: run deploy *, treat /elsewhere as part of the project",
+    "\u{201c}Allow for this session\u{201d} covers any command starting with deploy, and work in /elsewhere as if it were part of the project.",
 ];
 
 #[gpui_kit::test]
@@ -86,8 +86,8 @@ async fn a_double_click_answers_only_what_was_on_screen(cx: &mut TestAppContext)
         &["first", "?"],
         &ANSWERS,
         &[
-            "For this session: run first *, treat /elsewhere as part of the project",
-            "2 more waiting",
+            "\u{201c}Allow for this session\u{201d} covers any command starting with first, and work in /elsewhere as if it were part of the project.",
+            "2 more requests after this one",
         ],
     ];
     wait_until_shown(&first.concat(), window, cx).await;
@@ -100,8 +100,8 @@ async fn a_double_click_answers_only_what_was_on_screen(cx: &mut TestAppContext)
         &["second", "?"],
         &ANSWERS,
         &[
-            "For this session: run second *, treat /elsewhere as part of the project",
-            "1 more waiting",
+            "\u{201c}Allow for this session\u{201d} covers any command starting with second, and work in /elsewhere as if it were part of the project.",
+            "1 more request after this one",
         ],
     ];
     wait_until_shown(&second.concat(), window, cx).await;
@@ -149,7 +149,7 @@ async fn a_question_says_why_it_is_asked(cx: &mut TestAppContext) {
         &["Ask to search for retries"][..],
         &["Search", "retries", "waiting"],
         &["Search for\u{a0}", "retries", "?"],
-        &["Deny", "Allow once", "Searches are logged"],
+        &["Deny", "Allow once", "Reason: Searches are logged"],
     ];
     wait_until_shown(&asking.concat(), window, cx).await;
 
@@ -162,7 +162,7 @@ async fn a_question_says_why_it_is_asked(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-async fn a_question_shows_the_settings_a_command_runs_with(cx: &mut TestAppContext) {
+async fn a_question_says_what_leaving_the_sandbox_means(cx: &mut TestAppContext) {
     let folder = Folder::new("settings");
     let window = start(&folder, cx);
     open_project(window, &folder, cx);
@@ -170,9 +170,11 @@ async fn a_question_shows_the_settings_a_command_runs_with(cx: &mut TestAppConte
     let asking = [
         &["Ask to leave the sandbox"][..],
         &["Run", "deploy", "waiting"],
-        &["Run\u{a0}", "deploy", "?"],
+        &["Run\u{a0}", "deploy", "\u{a0}outside the sandbox?"],
         &["Deny", "Allow once"],
-        &["dangerouslyDisableSandbox: true\nrun_in_background: true"],
+        &[
+            "The sandbox won't limit which files or sites it can reach. It keeps running in the background.",
+        ],
     ];
     wait_until_shown(&asking.concat(), window, cx).await;
 }
@@ -201,11 +203,12 @@ async fn a_long_command_is_shown_in_full_before_it_runs(cx: &mut TestAppContext)
     open_project(window, &folder, cx);
     send("Ask about 1000 folders", window, cx);
     let command = format!("deploy{}", " folder".repeat(1_000));
-    let scope =
-        format!("For this session: run {command} *, treat /elsewhere as part of the project");
+    let scope = format!(
+        "\u{201c}Allow for this session\u{201d} covers any command starting with {command}, and work in /elsewhere as if it were part of the project."
+    );
     let asking = [
         &["Ask about 1000 folders", "Run", &command, "waiting"][..],
-        &["Run this?"],
+        &["Run this command?"],
         &ANSWERS,
         &[&command, &scope],
     ];
@@ -219,14 +222,16 @@ async fn a_command_too_long_to_show_says_how_much_is_missing(cx: &mut TestAppCon
     open_project(window, &folder, cx);
     send("Ask about 3000 folders", window, cx);
     let command = format!("deploy{}", " folder".repeat(3_000));
-    let scope =
-        format!("For this session: run {command} *, treat /elsewhere as part of the project");
+    let scope = format!(
+        "\u{201c}Allow for this session\u{201d} covers any command starting with {command}, and work in /elsewhere as if it were part of the project."
+    );
+    let shown_scope: String = scope.chars().take(20_000).collect();
     let asking = [
         &["Ask about 3000 folders", "Run", &command, "waiting"][..],
-        &["Run this?"],
+        &["Run this command?"],
         &ANSWERS,
         &[&command[..20_000], "1006 more characters aren't shown"],
-        &[&scope[..20_000], "1071 more characters aren't shown"],
+        &[&shown_scope, "1123 more characters aren't shown"],
     ];
     wait_until_shown(&asking.concat(), window, cx).await;
 }

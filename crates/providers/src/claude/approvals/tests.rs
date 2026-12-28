@@ -140,14 +140,34 @@ fn an_approval_shows_everything_it_would_allow() {
             json!({"command": "ls", "timeout": 5, "dangerouslyDisableSandbox": true}),
             Work::Run("ls".into()),
             None,
-            vec![("dangerouslyDisableSandbox", "true")],
+            vec![Setting::OutsideTheSandbox],
+        ),
+        (
+            "Bash",
+            json!({"command": "ls", "dangerouslyDisableSandbox": false, "run_in_background": true}),
+            Work::Run("ls".into()),
+            None,
+            vec![
+                Setting::InTheBackground,
+                other("dangerouslyDisableSandbox", "false"),
+            ],
+        ),
+        (
+            "mcp__tracker__sync",
+            json!({"run_in_background": true}),
+            Work::UseTool("mcp__tracker__sync".into()),
+            None,
+            vec![other("run_in_background", "true")],
         ),
         (
             "Bash",
             json!({"command": ["rm", "-rf", "/"], "timeout": 5}),
             Work::UseTool("Bash".into()),
             None,
-            vec![("command", r#"["rm","-rf","/"]"#), ("timeout", "5")],
+            vec![
+                other("command", r#"["rm","-rf","/"]"#),
+                other("timeout", "5"),
+            ],
         ),
         (
             "Edit",
@@ -161,14 +181,14 @@ fn an_approval_shows_everything_it_would_allow() {
             json!({"file_path": "/project/a.rs", "old_string": "a", "new_string": "", "replace_all": true, "new_field": "b"}),
             Work::Edit("a.rs".into()),
             Some(replace("a", "", true)),
-            vec![("new_field", "b")],
+            vec![other("new_field", "b")],
         ),
         (
             "Edit",
             json!({"file_path": "/project/a.rs", "old_string": 7, "new_string": "c"}),
             Work::Edit("a.rs".into()),
             None,
-            vec![("old_string", "7"), ("new_string", "c")],
+            vec![other("old_string", "7"), other("new_string", "c")],
         ),
         (
             "Write",
@@ -182,14 +202,14 @@ fn an_approval_shows_everything_it_would_allow() {
             json!({"notebook_path": "/project/a.ipynb", "edit_mode": "delete"}),
             Work::Edit("a.ipynb".into()),
             None,
-            vec![("edit_mode", "delete")],
+            vec![other("edit_mode", "delete")],
         ),
         (
             "mcp__tracker__close",
             json!({"id": 7}),
             Work::UseTool("mcp__tracker__close".into()),
             None,
-            vec![("id", "7")],
+            vec![other("id", "7")],
         ),
         (
             "mcp__tracker__list",
@@ -202,16 +222,16 @@ fn an_approval_shows_everything_it_would_allow() {
         let approval = asked(&json!({"tool_name": tool, "input": input, "tool_use_id": "step"}));
         assert_eq!(approval.action, Action::Work(action));
         assert_eq!(approval.change, change, "{tool} {input}");
-        let mut expected = settings.into_iter().map(setting).collect::<Vec<_>>();
-        let mut shown = approval.settings;
-        expected.sort_by(|a, b| a.name.cmp(&b.name));
-        shown.sort_by(|a, b| a.name.cmp(&b.name));
-        assert_eq!(shown, expected, "{tool} {input}");
+        let shown = approval.settings;
+        assert_eq!(shown.len(), settings.len(), "{tool} {input}");
+        for setting in settings {
+            assert!(shown.contains(&setting), "{tool} {input}: {shown:?}");
+        }
     }
 }
 
-fn setting((name, value): (&str, &str)) -> Setting {
-    Setting {
+fn other(name: &str, value: &str) -> Setting {
+    Setting::Other {
         name: name.into(),
         value: value.into(),
     }

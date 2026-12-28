@@ -1,6 +1,8 @@
 use super::*;
 use serde_json::{Value, json};
-use session_model::{Answer, Approval, AskedBy, Entry, LookState, Problem, Session, StepState};
+use session_model::{
+    Answer, Approval, AskedBy, Entry, LookState, Problem, Session, Setting, StepState,
+};
 use std::{fs, mem, path::Path, sync::Arc};
 
 const PROJECT: &str = "/recording/project";
@@ -21,7 +23,7 @@ fn an_approval_shows_what_it_would_allow_or_is_refused() {
             [Event::ApprovalRequested(approval)] => {
                 for (name, value) in inputs(&changed.line["request"]["input"]) {
                     assert!(
-                        NEVER_SHOWN.contains(&name) || shows(approval, value),
+                        NEVER_SHOWN.contains(&name) || shows(approval, name, value),
                         "{} hides {name}: {approval:?}",
                         changed.path
                     );
@@ -279,7 +281,15 @@ fn inputs(input: &Value) -> Vec<(&str, &Value)> {
     }
 }
 
-fn shows(approval: &Approval, value: &Value) -> bool {
+fn shows(approval: &Approval, name: &str, value: &Value) -> bool {
+    let named = match name {
+        "dangerouslyDisableSandbox" => Some(Setting::OutsideTheSandbox),
+        "run_in_background" => Some(Setting::InTheBackground),
+        _ => None,
+    };
+    if named.is_some_and(|setting| approval.settings.contains(&setting)) {
+        return *value == Value::Bool(true);
+    }
     let shown = format!(
         "{:?}",
         (&approval.action, &approval.change, &approval.settings)

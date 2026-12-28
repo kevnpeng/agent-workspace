@@ -30,9 +30,10 @@ pub enum Change {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Setting {
-    pub name: Arc<str>,
-    pub value: Arc<str>,
+pub enum Setting {
+    OutsideTheSandbox,
+    InTheBackground,
+    Other { name: Arc<str>, value: Arc<str> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
