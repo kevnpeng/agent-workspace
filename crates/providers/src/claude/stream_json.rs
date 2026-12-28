@@ -20,6 +20,7 @@ const UNREADABLE_RESULT: &str = "Marimba couldn't read how this turn ended.";
 
 const LOST: &str = "Claude Code no longer has this conversation. Send the message again to go on, but Claude won't remember anything above it.";
 
+const BY_A_HOOK: &str = " by hook:";
 const REPEATED_REQUEST: &str = "\n\nOriginal prompt:";
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -108,11 +109,18 @@ impl System {
             Self::Informational {
                 content,
                 prevent_continuation: true,
-            } => vec![Event::Failed(without_the_request(&content).into())],
+            } => vec![why_it_was_stopped(without_the_request(&content))],
             Self::TaskNotification(end) => end.into_event().into_iter().collect(),
             Self::CompactBoundary => vec![Event::MemoryChanged(MemoryChange::Compacted)],
             Self::Informational { .. } | Self::Other => Vec::new(),
         }
+    }
+}
+
+fn why_it_was_stopped(content: &str) -> Event {
+    match content.split_once(BY_A_HOOK) {
+        Some((_, reason)) => Event::Blocked(reason.trim().into()),
+        None => Event::Failed(content.into()),
     }
 }
 

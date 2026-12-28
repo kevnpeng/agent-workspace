@@ -155,6 +155,7 @@ fn unknown_results(entry: &Entry) -> usize {
         | Entry::MemoryChange(_)
         | Entry::Stopped
         | Entry::CutOff
+        | Entry::Blocked(_)
         | Entry::Failure(_) => 0,
     }
 }
@@ -169,6 +170,7 @@ fn is_unfinished(entry: &Entry) -> bool {
         | Entry::MemoryChange(_)
         | Entry::Stopped
         | Entry::CutOff
+        | Entry::Blocked(_)
         | Entry::Failure(_) => false,
     }
 }

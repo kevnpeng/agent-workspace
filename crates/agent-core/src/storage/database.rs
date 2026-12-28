@@ -107,10 +107,12 @@ pub fn layout(connection: &Connection) -> Result<Layout, StorageError> {
 pub fn sessions(connection: &Connection) -> Result<Vec<SessionSummary>, StorageError> {
     let mut select = connection.prepare(
         "SELECT id, project, worktree, coalesce(substr(text, 1, ?1), '') AS first_message,
-                last_message, activity
+                last_message, activity,
+                coalesce((SELECT kind = ?2 FROM entry WHERE session = id
+                          ORDER BY position DESC LIMIT 1), FALSE) AS ended_in_failure
          FROM session LEFT JOIN entry ON entry.session = id AND position = 0",
     )?;
-    let sessions = select.query_and_then([LONGEST_TITLE], |row| {
+    let sessions = select.query_and_then(params![LONGEST_TITLE, entries::FAILURE], |row| {
         let first_message: String = row.get("first_message")?;
         Ok(SessionSummary {
             id: SessionId(row.get("id")?),
@@ -120,7 +122,7 @@ pub fn sessions(connection: &Connection) -> Result<Vec<SessionSummary>, StorageE
             },
             title: SessionSummary::title_for(&first_message),
             last_message: UNIX_EPOCH + Duration::from_millis(row.get("last_message")?),
-            activity: activity(row)?.once_reopened(),
+            activity: activity(row)?.once_reopened(row.get("ended_in_failure")?),
         })
     })?;
     sessions.collect()

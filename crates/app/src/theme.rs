@@ -35,6 +35,7 @@ pub const BODY_STRONG: Typography = Typography::new(INTERFACE, 15., 24., FontWei
 pub const UI: Typography = Typography::new(INTERFACE, 14.5, 20., FontWeight::NORMAL);
 pub const UI_STRONG: Typography = Typography::new(INTERFACE, 14.5, 20., FontWeight::SEMIBOLD);
 pub const LABEL: Typography = Typography::new(INTERFACE, 13., 20., FontWeight::NORMAL);
+pub const LABEL_STRONG: Typography = Typography::new(INTERFACE, 13., 20., FontWeight::SEMIBOLD);
 pub const CODE: Typography = Typography::new(CODE_FONT, 13., 21., FontWeight::NORMAL);
 
 #[derive(Clone, Copy)]

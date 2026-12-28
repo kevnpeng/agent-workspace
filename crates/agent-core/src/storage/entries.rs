@@ -5,6 +5,7 @@ use session_model::{
 };
 use std::sync::Arc;
 
+pub const FAILURE: &str = "failure";
 const LOADED_AT_ONCE: usize = 100;
 
 #[derive(Default)]
@@ -127,7 +128,8 @@ fn columns(entry: &Entry) -> Columns<'_> {
         },
         Entry::Writing(text) => written("reply", text),
         Entry::Reply(text) => written("reply", text),
-        Entry::Failure(text) => written("failure", text),
+        Entry::Blocked(text) => written("blocked", text),
+        Entry::Failure(text) => written(FAILURE, text),
         Entry::Stopped => marked("stopped"),
         Entry::CutOff => marked("cut off"),
         Entry::MemoryChange(MemoryChange::Cleared) => marked("memory cleared"),
@@ -188,7 +190,8 @@ fn entry(
             text: text()?,
         }),
         "reply" => Ok(Entry::Reply(text()?)),
-        "failure" => Ok(Entry::Failure(text()?)),
+        "blocked" => Ok(Entry::Blocked(text()?)),
+        FAILURE => Ok(Entry::Failure(text()?)),
         "stopped" => Ok(Entry::Stopped),
         "cut off" => Ok(Entry::CutOff),
         "memory cleared" => Ok(Entry::MemoryChange(MemoryChange::Cleared)),

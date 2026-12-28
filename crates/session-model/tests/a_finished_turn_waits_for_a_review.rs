@@ -30,13 +30,33 @@ fn work_that_ended_early_needs_a_review_too() {
     let mut in_the_background = reviewed();
     in_the_background.apply(Event::BackgroundTasks { running: 1 });
     in_the_background.close();
-    for session in [crashed, closed, in_the_background] {
+    for session in [closed, in_the_background] {
         assert_eq!(session.activity(), Activity::NeedsReview);
     }
+    assert_eq!(crashed.activity(), Activity::Failed { needs_review: true });
 
     let mut idle = reviewed();
     idle.close();
     assert_eq!(idle.activity(), Activity::Quiet);
+}
+
+#[test]
+fn a_failure_shows_until_the_session_goes_on() {
+    let failed = |needs_review| Activity::Failed { needs_review };
+    let mut session = Session::start("one".into());
+    session.apply(Event::TurnEnded {
+        started_by: StartedBy::User,
+        outcome: Outcome::Failed("It's busy.".into()),
+    });
+    assert_eq!(session.activity(), failed(true));
+    session.mark_reviewed();
+    assert_eq!(session.activity(), failed(false));
+
+    session.send("two".into()).expect("the turn is over");
+    assert_eq!(session.activity(), Activity::Working);
+    session.apply(ended(StartedBy::User));
+    session.mark_reviewed();
+    assert_eq!(session.activity(), Activity::Quiet);
 }
 
 #[test]

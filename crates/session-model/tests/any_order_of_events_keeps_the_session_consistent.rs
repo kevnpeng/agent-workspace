@@ -36,7 +36,8 @@ events_of_every_kind! {
     Event::TurnStarted => [Event::TurnStarted],
     Event::Writing(_) => [Event::Writing("Hel".into())],
     Event::Replied(_) => [Event::Replied("Hello.".into())],
-    Event::Failed(_) => [Event::Failed("A hook blocked this.".into())],
+    Event::Blocked(_) => [Event::Blocked("Tickets only please".into())],
+    Event::Failed(_) => [Event::Failed("A part is missing.".into())],
     Event::StepStarted { .. } => [
         started(STEP, run()),
         started(STEP, read()),
@@ -238,6 +239,7 @@ fn is_unfinished(entry: &Entry) -> bool {
         | Entry::MemoryChange(_)
         | Entry::Stopped
         | Entry::CutOff
+        | Entry::Blocked(_)
         | Entry::Failure(_) => false,
     }
 }
@@ -262,6 +264,7 @@ fn is_unknown(entry: &Entry) -> bool {
         | Entry::MemoryChange(_)
         | Entry::Stopped
         | Entry::CutOff
+        | Entry::Blocked(_)
         | Entry::Failure(_) => false,
     }
 }
@@ -276,6 +279,7 @@ fn is_waiting(entry: &Entry) -> bool {
         | Entry::MemoryChange(_)
         | Entry::Stopped
         | Entry::CutOff
+        | Entry::Blocked(_)
         | Entry::Failure(_) => false,
     }
 }

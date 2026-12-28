@@ -115,13 +115,26 @@ pub fn memory_change(change: MemoryChange, agent_name: &str, palette: Palette) -
 }
 
 pub fn labelled(label: &'static str, colour: Rgba) -> Div {
-    div().flex().gap_2().typography(theme::UI).child(
-        div()
-            .flex_none()
-            .w(VERB_WIDTH)
-            .text_color(colour)
-            .child(div().child(label).test_text(label)),
+    beside_a(verb(label).text_color(colour))
+}
+
+pub fn failed(palette: Palette) -> Div {
+    beside_a(
+        verb("Failed")
+            .typography(theme::UI_STRONG)
+            .text_color(palette.failed),
     )
+}
+
+fn beside_a(verb: Div) -> Div {
+    div().flex().gap_2().typography(theme::UI).child(verb)
+}
+
+fn verb(label: &'static str) -> Div {
+    div()
+        .flex_none()
+        .w(VERB_WIDTH)
+        .child(div().child(label).test_text(label))
 }
 
 struct Verbs {

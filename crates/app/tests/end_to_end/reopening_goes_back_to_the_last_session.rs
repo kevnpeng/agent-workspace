@@ -6,7 +6,7 @@ use gpui_kit::{AnyWindowHandle, Pixels, TestAppContext, px};
 use std::fs;
 
 const PROJECT_SCREEN: [&str; 1] = ["Open project…"];
-const CUT_OFF: &str = "Marimba closed while Claude was still working. It may have carried on until you reopened Marimba.";
+const CUT_OFF: &str = "Marimba closed while Claude was still working. Claude may have kept changing files until you reopened Marimba, so check them before you go on.";
 const STEP: Pixels = px(300.);
 
 #[gpui_kit::test]

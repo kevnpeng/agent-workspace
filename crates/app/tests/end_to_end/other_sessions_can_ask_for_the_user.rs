@@ -70,6 +70,25 @@ async fn a_session_still_needs_a_review_after_reopening(
 }
 
 #[gpui_kit::test]
+fn a_session_that_failed_says_so_until_it_goes_on(
+    before: &mut TestAppContext,
+    after: &mut TestAppContext,
+) {
+    let folder = Folder::new("failed-elsewhere");
+    let window = start(&folder, before);
+    open_project(window, &folder, before);
+    send("Fail", window, before);
+    let listed = |status| ["Sessions", "project", "Fail", status];
+    wait_for_sessions(&listed("failed"), window, before);
+    quit(before);
+
+    let window = start(&folder, after);
+    assert_eq!(sessions_shown(window, after), listed("failed"));
+    send("Say hello", window, after);
+    wait_for_sessions(&listed("now"), window, after);
+}
+
+#[gpui_kit::test]
 async fn a_session_cut_off_by_a_crash_needs_a_review(
     before: &mut TestAppContext,
     after: &mut TestAppContext,

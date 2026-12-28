@@ -212,17 +212,21 @@ fn a_result_from_nobody_else_answers_the_message() {
 
 #[test]
 fn a_message_a_hook_blocks_says_why() {
-    for (line, reason) in [
+    for (line, event) in [
         (
             r#"{"type":"system","subtype":"informational","content":"UserPromptSubmit operation blocked by hook:\nTickets only please\n\n\nOriginal prompt: Say hi","level":"warning","prevent_continuation":true}"#,
-            "UserPromptSubmit operation blocked by hook:\nTickets only please",
+            Event::Blocked("Tickets only please".into()),
         ),
         (
             r#"{"type":"system","subtype":"informational","content":"Operation stopped by hook: Office hours only","level":"warning","prevent_continuation":true}"#,
-            "Operation stopped by hook: Office hours only",
+            Event::Blocked("Office hours only".into()),
+        ),
+        (
+            r#"{"type":"system","subtype":"informational","content":"Not now","level":"warning","prevent_continuation":true}"#,
+            Event::Failed("Not now".into()),
         ),
     ] {
-        assert_eq!(read(line), [Event::Failed(reason.into())], "{line}");
+        assert_eq!(read(line), [event], "{line}");
     }
     let only_news = r#"{"type":"system","subtype":"informational","content":"PostToolUse:Bash says: formatted","level":"info"}"#;
     assert_eq!(read(only_news), []);

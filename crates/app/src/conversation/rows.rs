@@ -4,7 +4,7 @@ use crate::{
     theme::{self, Palette, TypographyExt},
 };
 use gpui_kit::{
-    AnyElement, App, Div, IntoElement, ParentElement, Pixels, Rgba, Styled, div, px, relative,
+    AnyElement, App, Div, IntoElement, ParentElement, Pixels, Styled, div, px, relative,
 };
 use session_model::{Entry, Session};
 use std::sync::Arc;
@@ -33,6 +33,7 @@ pub fn row(
     let Some(entry) = session.entries().get(index) else {
         return end(session, earlier, palette).into_any_element();
     };
+    let muted = palette.on_surface_muted;
     let position = session.first_loaded() + index;
     let answer = match entry {
         Entry::Request { number, text } => {
@@ -43,19 +44,26 @@ pub fn row(
         Entry::Look(look) => activity::look(look, palette),
         Entry::Step(step) => activity::step(step, palette),
         Entry::MemoryChange(change) => activity::memory_change(*change, agent_name, palette),
-        Entry::Stopped => activity::labelled("Stopped", palette.on_surface_muted),
+        Entry::Stopped => activity::labelled("Stopped", muted),
         Entry::CutOff => {
             let reason = format!(
-                "Marimba closed while {agent_name} was still working. It may have carried on until you reopened Marimba."
+                "Marimba closed while {agent_name} was still working. {agent_name} may have kept changing files until you reopened Marimba, so check them before you go on."
             );
             explained(
-                "Cut off",
-                palette.on_surface_muted,
+                activity::labelled("Cut off", muted),
                 position,
                 &reason.into(),
             )
         }
-        Entry::Failure(reason) => explained("Failed", palette.failed, position, reason),
+        Entry::Blocked(reason) => {
+            let reason = format!("A hook stopped this: {reason}");
+            explained(
+                activity::labelled("Blocked", muted),
+                position,
+                &reason.into(),
+            )
+        }
+        Entry::Failure(reason) => explained(activity::failed(palette), position, reason),
     };
     let answer = beside_the_number(earlier, first_line(entry), answer, palette);
     in_column(answer.pt(space_between(earlier, entry))).into_any_element()
@@ -90,6 +98,7 @@ fn beside_the_number(
         | Entry::MemoryChange(_)
         | Entry::Stopped
         | Entry::CutOff
+        | Entry::Blocked(_)
         | Entry::Failure(_) => None,
     });
     div()
@@ -115,12 +124,13 @@ fn first_line(entry: &Entry) -> Pixels {
         | Entry::MemoryChange(_)
         | Entry::Stopped
         | Entry::CutOff
+        | Entry::Blocked(_)
         | Entry::Failure(_) => theme::UI.line_height,
     }
 }
 
-fn explained(label: &'static str, colour: Rgba, position: usize, reason: &Arc<str>) -> Div {
-    activity::labelled(label, colour).child(
+fn explained(label: Div, position: usize, reason: &Arc<str>) -> Div {
+    label.child(
         div()
             .flex_1()
             .min_w_0()
@@ -166,6 +176,7 @@ fn is_activity(entry: &Entry) -> bool {
         | Entry::MemoryChange(_)
         | Entry::Stopped
         | Entry::CutOff
+        | Entry::Blocked(_)
         | Entry::Failure(_) => false,
     }
 }

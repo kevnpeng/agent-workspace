@@ -178,6 +178,9 @@ fn status(activity: Activity, label: SharedString, is_shown: bool, palette: Pale
             .rounded(theme::ROUNDED_SM)
             .bg(palette.primary)
             .text_color(palette.on_primary),
+        Activity::Failed { .. } => status
+            .typography(theme::LABEL_STRONG)
+            .text_color(palette.failed),
         Activity::Working | Activity::Quiet if is_shown => {
             status.text_color(palette.on_surface_secondary)
         }

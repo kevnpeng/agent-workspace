@@ -8,7 +8,7 @@ use std::{fs, process::Command};
 const CRASHED: [&str; 3] = [
     "Crash",
     "Failed",
-    "Claude Code stopped unexpectedly (exit status: 1). Its last warning or error was: Out of memory",
+    "Claude Code stopped unexpectedly (exit status: 1). It last said: Out of memory\nSend another message to carry on.",
 ];
 
 #[gpui_kit::test]
@@ -110,7 +110,8 @@ async fn the_last_replies_show_before_the_agent_exits(cx: &mut TestAppContext) {
     wait_until_shown(&[&answered[..], &["Working"]].concat(), window, cx).await;
 
     fs::write(folder.path().join("finish-exiting"), "").expect("the folder is writable");
-    let reason = "Claude Code stopped unexpectedly (exit status: 1).";
+    let reason =
+        "Claude Code stopped unexpectedly (exit status: 1). Send another message to carry on.";
     wait_until_shown(&[&answered[..], &["Failed", reason]].concat(), window, cx).await;
 }
 
@@ -121,7 +122,7 @@ async fn an_old_warning_is_not_blamed_for_a_kill(cx: &mut TestAppContext) {
     open_project(window, &folder, cx);
 
     send("Get killed", window, cx);
-    let reason = "Claude Code stopped unexpectedly (signal: 9 (SIGKILL)). Its last warning or error was: Ignoring 1 permissions.allow entry from .claude/settings.json";
+    let reason = "Claude Code stopped unexpectedly (signal: 9 (SIGKILL)). It last said: Ignoring 1 permissions.allow entry from .claude/settings.json\nSend another message to carry on.";
     wait_until_shown(&["Get killed", "Failed", reason], window, cx).await;
 }
 
@@ -134,8 +135,8 @@ async fn a_message_a_hook_blocks_says_why(cx: &mut TestAppContext) {
     send("Skip the ticket", window, cx);
     let blocked = [
         "Skip the ticket",
-        "Failed",
-        "UserPromptSubmit operation blocked by hook:\nTickets only please",
+        "Blocked",
+        "A hook stopped this: Tickets only please",
     ];
     wait_until_shown(&blocked, window, cx).await;
 

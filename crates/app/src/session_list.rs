@@ -128,6 +128,7 @@ pub fn status(session: &SessionSummary) -> SharedString {
         Activity::NeedsApproval => "approve".into(),
         Activity::NeedsReview => "review".into(),
         Activity::Working => "working".into(),
+        Activity::Failed { .. } => "failed".into(),
         Activity::Quiet => {
             let since = SystemTime::now().duration_since(session.last_message);
             how_long(since.unwrap_or_default())

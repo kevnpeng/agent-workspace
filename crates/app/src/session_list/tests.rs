@@ -82,6 +82,13 @@ fn only_other_sessions_ask_for_the_user() {
     for (activity, needs_user) in [
         (Activity::NeedsApproval, true),
         (Activity::NeedsReview, true),
+        (Activity::Failed { needs_review: true }, true),
+        (
+            Activity::Failed {
+                needs_review: false,
+            },
+            false,
+        ),
         (Activity::Working, false),
         (Activity::Quiet, false),
     ] {

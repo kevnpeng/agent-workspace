@@ -59,7 +59,10 @@ impl Session {
             resume_from: saved.progress.resume_from.clone(),
             agent: saved.progress.agent,
             status: Status::Ready,
-            needs_review: saved.progress.activity.once_reopened().needs_user(),
+            needs_review: match saved.progress.activity {
+                SavedActivity::Working | SavedActivity::NeedsReview => true,
+                SavedActivity::Quiet => false,
+            },
             saved_progress: saved.progress,
         };
         if session.saved_progress.activity == SavedActivity::Working {
@@ -103,6 +106,7 @@ impl Session {
             }
             Event::Writing(text) => self.history.write(&text),
             Event::Replied(text) => self.history.reply(text),
+            Event::Blocked(reason) => self.history.settle_and_push(Entry::Blocked(reason)),
             Event::Failed(reason) => self.history.settle_and_push(Entry::Failure(reason)),
             Event::StepStarted { id, action } => self.start_step(id, action),
             Event::StepEnded { id, result } => {
@@ -199,14 +203,17 @@ impl Session {
     }
 
     pub fn activity(&self) -> Activity {
+        let needs_review = self.needs_review;
         if !self.approvals.is_empty() {
             Activity::NeedsApproval
-        } else if self.needs_review && !self.is_in_a_turn() {
-            Activity::NeedsReview
-        } else if self.is_idle() {
-            Activity::Quiet
-        } else {
+        } else if self.is_in_a_turn() || !(needs_review || self.is_idle()) {
             Activity::Working
+        } else if let Some(Entry::Failure(_)) = self.entries().last() {
+            Activity::Failed { needs_review }
+        } else if needs_review {
+            Activity::NeedsReview
+        } else {
+            Activity::Quiet
         }
     }
 
