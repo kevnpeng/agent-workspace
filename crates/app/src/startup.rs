@@ -74,9 +74,8 @@ impl Render for Startup {
             Self::Open(workspace) => return workspace.clone().into_any_element(),
             Self::Opening => None,
             Self::StoppingLeftoverAgents { agent_name } => {
-                let message = format!(
-                    "{agent_name} was still running when Marimba closed. Stopping it\u{2026}"
-                );
+                let message =
+                    format!("Stopping {agent_name}, still running from last time\u{2026}");
                 Some(message_screen(message.into()).into_any_element())
             }
             Self::CannotOpen(dead_end) => Some(dead_end.screen(cx).into_any_element()),

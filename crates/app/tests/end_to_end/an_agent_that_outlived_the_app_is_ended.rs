@@ -138,8 +138,7 @@ async fn the_window_says_so_while_it_is_being_stopped(
     let folder = Folder::new("stopping");
     leave_working("Keep working", &folder, before);
     let as_the_crash_left_it = folder.copy_of_what_is_saved("after-stopping");
-    let stopping =
-        vec!["Claude was still running when Marimba closed. Stopping it\u{2026}".to_owned()];
+    let stopping = vec!["Stopping Claude, still running from last time\u{2026}".to_owned()];
 
     let screens = everything_shown_while_opening(&as_the_crash_left_it, after);
     assert!(screens.contains(&stopping), "{screens:?}");

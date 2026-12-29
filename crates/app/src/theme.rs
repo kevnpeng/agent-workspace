@@ -15,12 +15,12 @@ use std::borrow::Cow;
 pub use palette::{Palette, palette};
 
 const FONTS: [&[u8]; 3] = [
-    include_bytes!("../fonts/special-gothic/SpecialGothic-Regular.otf"),
-    include_bytes!("../fonts/special-gothic/SpecialGothic-SemiBold.otf"),
-    include_bytes!("../fonts/m-plus-1-code/MPLUS1Code-Regular.otf"),
+    include_bytes!("../fonts/recursive/RecursiveSans-Regular.ttf"),
+    include_bytes!("../fonts/recursive/RecursiveSans-SemiBold.ttf"),
+    include_bytes!("../fonts/recursive/RecursiveMono-Regular.ttf"),
 ];
-const INTERFACE: &str = "Special Gothic";
-const CODE_FONT: &str = "M PLUS 1 Code";
+const INTERFACE: &str = "Recursive Sans";
+const CODE_FONT: &str = "Recursive Mono";
 const CODE_IN_TEXT: f32 = 0.9;
 
 pub const SPACING_SM: Pixels = px(8.);

@@ -7,7 +7,7 @@ use session_model::{
     Work,
 };
 
-const VERB_WIDTH: Pixels = px(78.);
+const VERB_WIDTH: Pixels = px(84.);
 const RESULT_UNKNOWN: &str = "result unknown";
 
 enum Subject {

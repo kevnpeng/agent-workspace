@@ -31,7 +31,7 @@ pub fn kind(path: &Path) -> FileKind {
         Some("rs") => FileKind::Code(Syntax::Rust),
         Some("toml") => FileKind::Code(Syntax::Toml),
         Some("yml" | "yaml") => FileKind::Code(Syntax::Yaml),
-        Some("jsonl" | "md" | "otf" | "png") => FileKind::NotCode,
+        Some("jsonl" | "md" | "png" | "ttf") => FileKind::NotCode,
         Some(_) | None => FileKind::Unknown,
     }
 }
@@ -111,7 +111,7 @@ mod tests {
             (".gitignore", FileKind::Code(Syntax::Gitignore)),
             ("Cargo.lock", FileKind::NotCode),
             ("AGENTS.md", FileKind::NotCode),
-            ("Body-Regular.otf", FileKind::NotCode),
+            ("Body-Regular.ttf", FileKind::NotCode),
             ("recordings/a.jsonl", FileKind::NotCode),
             ("run.sh", FileKind::Unknown),
             ("Makefile", FileKind::Unknown),
