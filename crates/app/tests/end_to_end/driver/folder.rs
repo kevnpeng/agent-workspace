@@ -1,5 +1,6 @@
 use std::{
     env, fs,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{self, Command},
 };
@@ -59,6 +60,17 @@ impl Folder {
 
     pub fn sessions(&self) -> PathBuf {
         self.temporary().join("data/sessions.sqlite")
+    }
+
+    pub fn give_it_a_failing_hook(&self) {
+        let hook = self.path().join(".git/hooks/post-checkout");
+        fs::create_dir_all(hook.with_file_name("")).expect("the project is writable");
+        fs::write(
+            &hook,
+            "#!/bin/sh\necho Installing >&2\necho node not found >&2\nexit 1\n",
+        )
+        .expect("it is writable");
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o700)).expect("it is our file");
     }
 
     pub fn git(&self, arguments: &[&str]) {

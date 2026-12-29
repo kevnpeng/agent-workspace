@@ -145,6 +145,7 @@ fn a_step_whose_end_was_missed_has_an_unknown_result() {
     for outcome in [
         Outcome::Finished,
         Outcome::Stopped,
+        Outcome::Blocked,
         Outcome::Failed("The connection dropped.".into()),
     ] {
         let mut session = Session::start("one".into());

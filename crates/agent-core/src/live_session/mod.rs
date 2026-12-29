@@ -2,7 +2,8 @@ mod older_entries;
 mod preparation;
 
 use crate::{
-    git::{GitError, Stop, Worktree},
+    Notice,
+    git::{GitError, SetupProblem, Stop, Worktree},
     storage::{SessionId, SessionSummary, Storage},
 };
 use older_entries::OlderEntries;
@@ -30,7 +31,7 @@ pub struct LiveSession {
     state: Session,
     worker: Worker,
     older: OlderEntries,
-    notices: Vec<Arc<str>>,
+    setup_notices: Vec<Notice>,
 }
 
 enum Worker {
@@ -74,7 +75,7 @@ impl LiveSession {
             state: Session::start(request.clone()),
             worker: Worker::Resting,
             older: OlderEntries::NotLoading,
-            notices: Vec::new(),
+            setup_notices: Vec::new(),
         };
         let preparation = session.prepare(request);
         (session, preparation)
@@ -96,7 +97,7 @@ impl LiveSession {
             state: Session::restore(saved),
             worker: Worker::Resting,
             older: OlderEntries::NotLoading,
-            notices: Vec::new(),
+            setup_notices: Vec::new(),
         }
     }
 
@@ -130,9 +131,14 @@ impl LiveSession {
         }
     }
 
-    pub fn problems(&self) -> impl Iterator<Item = &Arc<str>> {
-        let older = self.why_older_is_missing();
-        older.into_iter().chain(&self.notices)
+    pub fn setup_notices(&self) -> &[Notice] {
+        &self.setup_notices
+    }
+
+    pub fn dismiss_setup_notice(&mut self, index: usize) {
+        if index < self.setup_notices.len() {
+            self.setup_notices.remove(index);
+        }
     }
 
     pub fn is_resting(&self) -> bool {
@@ -144,7 +150,10 @@ impl LiveSession {
     }
 
     pub fn can_be_reloaded(&self) -> bool {
-        self.is_resting() && self.state.allowed().is_empty() && self.storage.has_written(self.id)
+        self.is_resting()
+            && self.setup_notices.is_empty()
+            && self.state.allowed().is_empty()
+            && self.storage.has_written(self.id)
     }
 
     pub fn send(&mut self, request: &str) -> Option<Sent> {
@@ -170,7 +179,7 @@ impl LiveSession {
             }
         };
         self.last_message = SystemTime::now();
-        self.notices.clear();
+        self.setup_notices.clear();
         Some(sent)
     }
 
@@ -181,9 +190,8 @@ impl LiveSession {
         let request = request.clone();
         self.worker = Worker::Resting;
         let why_not = match made {
-            Ok(notices) => {
-                let notices = notices.iter().map(|notice| notice.to_string().into());
-                self.notices = notices.collect();
+            Ok(problems) => {
+                self.setup_notices = problems.iter().map(SetupProblem::notice).collect();
                 return Began::Working(self.start_agent(request));
             }
             Err(GitError::Stopped) => Event::TurnEnded {

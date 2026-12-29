@@ -14,6 +14,7 @@ pub enum Entry {
     MemoryChange(MemoryChange),
     Stopped,
     CutOff,
+    Blocked(Option<Arc<str>>),
     Failure(Arc<str>),
 }
 
@@ -57,6 +58,7 @@ impl Entry {
             | Self::MemoryChange(_)
             | Self::Stopped
             | Self::CutOff
+            | Self::Blocked(_)
             | Self::Failure(_) => unreachable!("only a step or a look is recorded as running"),
         }
     }

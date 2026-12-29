@@ -3,7 +3,7 @@ use super::{
     patterns::{Pattern, Patterns},
 };
 use crate::git::{
-    GitError, Stop,
+    GitError, Refusal, Stop,
     command::{ask, ask_until_stopped, git, work},
 };
 use platform::folder;
@@ -78,7 +78,7 @@ impl Wanted {
         self.files.extend(found.files);
         self.repositories.extend(found.folders);
         if !answer.complaint.is_empty() {
-            self.not_searched = Some(GitError::Refused(answer.complaint));
+            self.not_searched = Some(GitError::Refused(Refusal::Said(answer.complaint)));
         }
         Ok(())
     }

@@ -42,6 +42,7 @@ impl SavedSession {
             | Entry::MemoryChange(_)
             | Entry::Stopped
             | Entry::CutOff
+            | Entry::Blocked(_)
             | Entry::Failure(_) => None,
         })
     }

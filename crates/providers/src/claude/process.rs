@@ -19,6 +19,7 @@ use tokio::{
     sync::{Notify, mpsc},
 };
 
+const CARRY_ON: &str = "Send another message to carry on.";
 const MOST_REFUSALS: usize = 8;
 
 struct RunningProcess(Child);
@@ -177,8 +178,8 @@ fn why_it_ended(status: io::Result<ExitStatus>, last_complaint: Option<String>) 
     let status = status.map_or_else(|error| error.to_string(), |status| status.to_string());
     let reason = format!("Claude Code stopped unexpectedly ({status}).");
     match last_complaint {
-        Some(complaint) => format!("{reason} Its last warning or error was: {complaint}").into(),
-        None => reason.into(),
+        Some(complaint) => format!("{reason} It last said: {complaint}\n{CARRY_ON}").into(),
+        None => format!("{reason} {CARRY_ON}").into(),
     }
 }
 

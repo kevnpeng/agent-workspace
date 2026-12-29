@@ -37,7 +37,7 @@ fn it_starts_from_the_latest_code_and_leaves_the_project_alone() {
     );
     assert_eq!(tracked, "");
     assert_eq!(state_of(&project), before);
-    assert_eq!(session.problems().count(), 0);
+    assert_eq!(session.setup_notices().len(), 0);
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn it_follows_a_default_branch_that_was_renamed() {
     let (mut session, preparation) = start("Say hello", &folder);
     finish(&mut session, preparation);
     assert!(session.worktree().folder.join("deliver.ts").exists());
-    assert_eq!(session.problems().count(), 0);
+    assert_eq!(session.setup_notices().len(), 0);
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn it_tries_again_when_something_else_was_fetching() {
     let (mut session, preparation) = start("Say hello", &folder);
     finish(&mut session, preparation);
     assert!(session.worktree().folder.join("deliver.ts").exists());
-    assert_eq!(session.problems().count(), 0);
+    assert_eq!(session.setup_notices().len(), 0);
 }
 
 #[test]

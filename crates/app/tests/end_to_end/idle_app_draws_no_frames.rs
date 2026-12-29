@@ -40,11 +40,17 @@ async fn an_approval_draws_no_frames_while_it_waits(cx: &mut TestAppContext) {
     open_project(window, &folder, cx);
     send("Ask about 1000 folders", window, cx);
     let command = format!("deploy{}", " folder".repeat(1_000));
-    let scope =
-        format!("For this session: run {command} *, treat /elsewhere as part of the project");
+    let scope = format!(
+        "\u{201c}Allow for this session\u{201d} covers work in /elsewhere as if it were part of the project, and any command, sandboxed or not, starting with {command}."
+    );
     let asking = [
         &["Ask about 1000 folders", "Run", &command, "waiting"][..],
-        &["Run this?", "Deny", "Allow for this session", "Allow once"],
+        &[
+            "Run this command?",
+            "Deny",
+            "Allow for this session",
+            "Allow once",
+        ],
         &[&command, &scope],
     ];
     wait_until_shown(&asking.concat(), window, cx).await;

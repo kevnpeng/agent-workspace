@@ -1,6 +1,7 @@
 use super::{LiveConversation, Loading, Showing, Unsent, Workspace};
 use crate::{
     conversation::Conversation,
+    dead_end::DeadEnd,
     message_box::{MessageBox, Submitted},
     new_session::NewSession,
 };
@@ -101,10 +102,8 @@ impl Workspace {
                     ..session
                 };
                 self.sessions.update(session.clone());
-                Showing::Unreadable {
-                    session,
-                    reason: format!("Marimba couldn't open this session: {error}.").into(),
-                }
+                let why = DeadEnd::unreadable_session(&error, &session.worktree.folder);
+                Showing::Unreadable { session, why }
             }
         };
         self.show(showing, window, cx);

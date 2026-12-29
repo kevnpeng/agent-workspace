@@ -3,6 +3,7 @@ pub enum Activity {
     NeedsApproval,
     Working,
     NeedsReview,
+    Failed { needs_review: bool },
     Quiet,
 }
 
@@ -15,9 +16,14 @@ pub enum SavedActivity {
 }
 
 impl SavedActivity {
-    pub fn once_reopened(self) -> Activity {
+    pub fn once_reopened(self, ended_in_failure: bool) -> Activity {
         match self {
-            Self::Working | Self::NeedsReview => Activity::NeedsReview,
+            Self::Working => Activity::NeedsReview,
+            Self::NeedsReview if ended_in_failure => Activity::Failed { needs_review: true },
+            Self::NeedsReview => Activity::NeedsReview,
+            Self::Quiet if ended_in_failure => Activity::Failed {
+                needs_review: false,
+            },
             Self::Quiet => Activity::Quiet,
         }
     }
@@ -27,6 +33,7 @@ impl Activity {
     pub fn needs_user(self) -> bool {
         match self {
             Self::NeedsApproval | Self::NeedsReview => true,
+            Self::Failed { needs_review } => needs_review,
             Self::Working | Self::Quiet => false,
         }
     }

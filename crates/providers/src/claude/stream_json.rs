@@ -1,18 +1,18 @@
 use super::{
     approvals,
     messages::{
-        Assistant, BackgroundEnd, BackgroundStatus, Block, Decision, Delta, EndOfTurn, IsError,
-        Message, NotRun, Origin, Partial, PartialEvent, Question, Request, ResultBlock,
-        ResultContent, ResultMeta, StartupFailure, System, TurnResult, Unreadable, UnreadableType,
-        User,
+        Assistant, BackgroundEnd, BackgroundStatus, Block, Decision, Delta, EndOfPrompt, EndOfTurn,
+        IsError, Message, NotRun, Origin, Partial, PartialEvent, PromptEndedBy, Question, Request,
+        ResultBlock, ResultContent, ResultMeta, StartupFailure, System, TurnResult, Unreadable,
+        UnreadableType, User,
     },
     tools::{self, ProjectFolder},
 };
 use session_model::{Event, MemoryChange, Outcome, StartedBy, StepResult};
+use std::sync::Arc;
 
 const NOT_SIGNED_IN: &str =
     "Claude Code isn't signed in. Run `claude` in a terminal to sign in, then reopen Marimba.";
-const STOPPED_BY_A_HOOK: &str = "A hook stopped this turn.";
 const UNREADABLE_APPROVAL: &str =
     "Marimba couldn't read what Claude asked to do, so it wasn't allowed.";
 const UNREADABLE_REPLY: &str = "Marimba couldn't read part of this reply.";
@@ -20,6 +20,7 @@ const UNREADABLE_RESULT: &str = "Marimba couldn't read how this turn ended.";
 
 const LOST: &str = "Claude Code no longer has this conversation. Send the message again to go on, but Claude won't remember anything above it.";
 
+const BY_A_HOOK: &str = " by hook";
 const REPEATED_REQUEST: &str = "\n\nOriginal prompt:";
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -108,12 +109,38 @@ impl System {
             Self::Informational {
                 content,
                 prevent_continuation: true,
-            } => vec![Event::Failed(without_the_request(&content).into())],
+                prompt_submit_outcome,
+            } => vec![why_it_was_stopped(
+                prompt_submit_outcome,
+                without_the_request(&content),
+            )],
             Self::TaskNotification(end) => end.into_event().into_iter().collect(),
             Self::CompactBoundary => vec![Event::MemoryChanged(MemoryChange::Compacted)],
             Self::Informational { .. } | Self::Other => Vec::new(),
         }
     }
+}
+
+fn why_it_was_stopped(outcome: Option<EndOfPrompt>, content: &str) -> Event {
+    match outcome {
+        Some(EndOfPrompt {
+            kind: PromptEndedBy::BlockedByHook | PromptEndedBy::StoppedByHook,
+            reason,
+        }) => Event::Blocked(reason.and_then(|reason| stated(&reason))),
+        Some(EndOfPrompt {
+            kind: PromptEndedBy::Other,
+            ..
+        })
+        | None => match content.split_once(BY_A_HOOK) {
+            Some((_, reason)) => Event::Blocked(stated(reason.trim_start_matches(':'))),
+            None => Event::Failed(content.into()),
+        },
+    }
+}
+
+fn stated(reason: &str) -> Option<Arc<str>> {
+    let reason = reason.trim();
+    (!reason.is_empty()).then(|| reason.into())
 }
 
 fn without_the_request(reason: &str) -> &str {
@@ -240,7 +267,7 @@ impl TurnResult {
         };
         let outcome = match self.terminal_reason {
             Some(EndOfTurn::AbortedStreaming | EndOfTurn::AbortedTools) => Outcome::Stopped,
-            Some(EndOfTurn::HookStopped) => Outcome::Failed(STOPPED_BY_A_HOOK.into()),
+            Some(EndOfTurn::HookStopped) => Outcome::Blocked,
             Some(EndOfTurn::Other) | None if self.is_error => {
                 Outcome::Failed(self.why_it_failed().into())
             }

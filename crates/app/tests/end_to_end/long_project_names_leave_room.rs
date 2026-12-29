@@ -20,5 +20,5 @@ async fn a_long_project_name_is_cut_short(cx: &mut TestAppContext) {
         panic!("{projects:?}");
     };
     assert!(in_the_title.end < window_width, "{in_the_title:?}");
-    assert!(in_the_list.end < px(240.), "{in_the_list:?}");
+    assert!(in_the_list.end < px(280.), "{in_the_list:?}");
 }

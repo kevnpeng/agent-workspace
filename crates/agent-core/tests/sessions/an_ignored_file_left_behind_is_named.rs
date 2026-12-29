@@ -1,6 +1,6 @@
 use crate::folder::{
     Folder, SECRET, add_hook, begin, commit, copied, everything_in, git, give_it_a_remote, link,
-    only_problem, project, set_permissions, write_file,
+    only_notice, project, set_permissions, write_file,
 };
 use std::{fs, path::Path};
 
@@ -21,14 +21,14 @@ fn links_are_copied_only_when_they_stay_in_the_project() {
     let copy = session.worktree().folder.join("apps/web/.env");
     let target = fs::read_link(copy).expect("it is a link");
     assert_eq!(target, Path::new("../../.env"));
-    let problem = only_problem(&session);
+    let notice = only_notice(&session);
     assert!(
-        problem.contains(".env.absolute (it would link out"),
-        "{problem}"
+        notice.contains(".env.absolute: it's a link that leads outside"),
+        "{notice}"
     );
     assert!(
-        problem.contains("apps/web/.env.up (it would link out"),
-        "{problem}"
+        notice.contains("apps/web/.env.up: it's a link that leads outside"),
+        "{notice}"
     );
 }
 
@@ -49,10 +49,10 @@ fn nothing_is_written_through_a_link_on_the_branch() {
     let session = begin(&folder);
     assert_eq!(everything_in(&outside).len(), 0);
     assert!(session.worktree().folder.join(".env").exists());
-    let problem = only_problem(&session);
+    let notice = only_notice(&session);
     assert!(
-        problem.contains("config/.env (the session's branch has something else"),
-        "{problem}"
+        notice.contains("config/.env: the session's branch has something else"),
+        "{notice}"
     );
 }
 
@@ -65,12 +65,12 @@ fn a_file_the_branch_does_not_ignore_is_not_copied() {
 
     let session = begin(&folder);
     assert_eq!(git(&session.worktree().folder, "status --porcelain"), "");
-    let problem = only_problem(&session);
+    let notice = only_notice(&session);
     assert!(
-        problem.contains(".env (the session's branch doesn't"),
-        "{problem}"
+        notice.contains(".env: the session's branch doesn't"),
+        "{notice}"
     );
-    assert!(!problem.contains(SECRET), "{problem}");
+    assert!(!notice.contains(SECRET), "{notice}");
 }
 
 #[test]
@@ -89,16 +89,17 @@ fn what_could_not_be_copied_is_named() {
 
     let session = begin(&folder);
     assert_eq!(copied(&session), [".env"]);
-    let problem = only_problem(&session);
+    let notice = only_notice(&session);
     assert!(
-        problem.contains("clones/ferry (it's another repository)"),
-        "{problem}"
+        notice.contains("clones/ferry: it's another repository"),
+        "{notice}"
     );
     assert!(
-        problem.contains(".env.a (Permission denied (os error 13)), .env.b\u{fffd}c ("),
-        "{problem}"
+        notice.contains(".env.a: Marimba isn't allowed to copy it\n.env.b\u{fffd}c: "),
+        "{notice}"
     );
-    assert!(problem.ends_with(", and 2 more."), "{problem}");
+    assert!(notice.starts_with("5 ignored files weren't"), "{notice}");
+    assert!(notice.contains("\nand 2 more\nCopy them"), "{notice}");
 }
 
 #[test]
@@ -108,8 +109,8 @@ fn a_worktreeinclude_file_that_cannot_be_read_does_not_stop_the_session() {
     write_file(&folder.project().join(".env"), SECRET);
     let session = begin(&folder);
     assert!(copied(&session).is_empty());
-    let problem = only_problem(&session);
-    assert!(problem.contains(".worktreeinclude"), "{problem}");
+    let notice = only_notice(&session);
+    assert!(notice.contains(".worktreeinclude"), "{notice}");
 }
 
 #[test]
@@ -120,8 +121,9 @@ fn a_copied_link_that_leads_nowhere_is_named() {
     link("secrets/dev.env", &project.join(".env"));
 
     let session = begin(&folder);
-    let problem = only_problem(&session);
-    assert!(problem.contains(".env (it links to"), "{problem}");
+    let notice = only_notice(&session);
+    assert!(notice.starts_with("1 ignored file wasn't"), "{notice}");
+    assert!(notice.contains(".env: it links to"), "{notice}");
 }
 
 #[test]
@@ -133,8 +135,11 @@ fn a_link_cannot_leave_through_another() {
 
     let session = begin(&folder);
     assert_eq!(copied(&session), [".env.here"]);
-    let problem = only_problem(&session);
-    assert!(problem.contains(".env.out (it would link"), "{problem}");
+    let notice = only_notice(&session);
+    assert!(
+        notice.contains(".env.out: it's a link that leads outside"),
+        "{notice}"
+    );
 }
 
 #[test]
@@ -152,10 +157,10 @@ fn a_submodule_does_not_stop_other_files() {
 
     let session = begin(&folder);
     assert_eq!(copied(&session), [".env"]);
-    let problem = only_problem(&session);
+    let notice = only_notice(&session);
     assert!(
-        problem.contains("vendor/ferry/.env (the session's"),
-        "{problem}"
+        notice.contains("vendor/ferry/.env: the session's"),
+        "{notice}"
     );
 }
 
@@ -171,8 +176,8 @@ fn a_folder_that_cannot_be_searched_is_named() {
     let session = begin(&folder);
     set_permissions(&project.join("secrets/closed"), 0o700);
     assert_eq!(copied(&session), ["secrets/one"]);
-    let problem = only_problem(&session);
-    assert!(problem.contains("secrets/closed"), "{problem}");
+    let notice = only_notice(&session);
+    assert!(notice.contains("secrets/closed"), "{notice}");
 }
 
 #[test]
@@ -183,10 +188,10 @@ fn a_folder_with_the_name_of_a_file_is_reported() {
     add_hook(&project, "post-checkout", "#!/bin/sh\nmkdir .env\n");
 
     let session = begin(&folder);
-    let problem = only_problem(&session);
+    let notice = only_notice(&session);
     assert!(
-        problem.contains(".env (the session's branch has"),
-        "{problem}"
+        notice.contains(".env: the session's branch has"),
+        "{notice}"
     );
 }
 
@@ -199,6 +204,6 @@ fn a_file_named_inside_another_repository_is_reported() {
     write_file(&project.join("clone/.env"), SECRET);
 
     let session = begin(&folder);
-    let problem = only_problem(&session);
-    assert!(problem.contains("clone (it's another"), "{problem}");
+    let notice = only_notice(&session);
+    assert!(notice.contains("clone: it's another"), "{notice}");
 }

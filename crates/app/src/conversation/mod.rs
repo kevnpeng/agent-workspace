@@ -9,19 +9,26 @@ mod rows;
 mod saving;
 
 use crate::{
+    button,
     message_box::{self, MessageBox, Submitted},
+    notice::notice,
+    scrolling,
     storage_writer::{StorageWriter, Written},
+    theme,
 };
 use agent_core::{Began, Changed, LiveSession, Preparation, Prepared, Sent};
 use following_the_agent::FollowingTheAgent;
 use formatted_replies::FormattedReplies;
 use gpui_kit::{
     App, AppContext, Context, Div, Entity, FollowMode, IntoElement, ListAlignment, ListState,
-    ParentElement, Pixels, Render, Styled, Subscription, Window, div, list, px,
+    ParentElement, Pixels, Render, SharedString, Styled, Subscription, Window, div, list, px,
 };
 use session_model::{Answer, Event};
 
 const DRAWN_BEYOND_THE_EDGES: Pixels = px(400.);
+const MOST_FOR_NOTICES: f32 = 0.25;
+const ROOM_FOR_AN_APPROVAL: Pixels = px(400.);
+const SHORTEST_NOTICE: Pixels = px(44.);
 
 pub struct Conversation {
     session: LiveSession,
@@ -119,6 +126,12 @@ impl Conversation {
         }
     }
 
+    fn dismiss_setup_notice(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.session.dismiss_setup_notice(index);
+        self.focus_message(window, cx);
+        cx.notify();
+    }
+
     pub fn focus_message(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.message
             .update(cx, |message, cx| message.focus(window, cx));
@@ -194,21 +207,47 @@ impl Conversation {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let button = if self.session.state().is_in_a_turn() {
-            message_box::stop_button(cx.listener(|conversation, _, window, cx| {
+            let stop = cx.listener(|conversation: &mut Self, _, window, cx| {
                 conversation.stop_turn(window, cx);
-            }))
+            });
+            message_box::stop_button(stop, cx)
         } else {
             message_box::send_button(&self.message, cx)
         };
         let approval = self.render_approval(window, cx);
-        let problems = self.session.problems();
-        message_box::footer(
-            problems.chain(self.writer.read(cx).problem()),
-            &self.message,
-            approval,
-            button,
-            cx,
-        )
+        let notices = self.render_notices(window, cx);
+        message_box::footer(notices, &self.message, approval, button, cx)
+    }
+
+    fn render_notices(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+        let older = self.session.why_older_is_missing();
+        let older = older.map(|older| notice("older", older, None, cx));
+        let setup = self.session.setup_notices().iter().enumerate();
+        let setup = setup.map(|(index, setup)| {
+            let id = format!("setup {index}");
+            let dismiss = cx.listener(move |conversation: &mut Self, _, window, cx| {
+                conversation.dismiss_setup_notice(index, window, cx);
+            });
+            let dismiss =
+                button::secondary(SharedString::from(format!("dismiss {id}")), "Dismiss", cx)
+                    .on_click(button::first_click(dismiss));
+            notice(&id, setup, Some(dismiss), cx)
+        });
+        let unsaved = self.writer.read(cx).problem();
+        let unsaved = unsaved.map(|unsaved| notice("unsaved", unsaved, None, cx));
+        let notices: Vec<_> = older.into_iter().chain(setup).chain(unsaved).collect();
+        let height = window.viewport_size().height;
+        let room = if self.session.state().approvals().is_empty() {
+            height
+        } else {
+            height - ROOM_FOR_AN_APPROVAL
+        };
+        let tallest = room * MOST_FOR_NOTICES;
+        (!notices.is_empty() && tallest >= SHORTEST_NOTICE).then(|| {
+            let notices = div().pr(theme::SPACING_MD).children(notices);
+            scrolling::at_most(tallest, "notices".into(), notices, window, cx)
+                .mr(-theme::SPACING_MD)
+        })
     }
 
     fn render_approval(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {

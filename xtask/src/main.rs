@@ -55,8 +55,9 @@ fn run(arguments: &[&str]) -> Result<(), String> {
             )),
         },
         ["claude"] => claude::record(),
-        ["drive"] => drive::drive(),
-        _ => Err("Usage: cargo xtask check [name] | claude | drive".into()),
+        ["drive"] => drive::drive("dark"),
+        ["drive", appearance @ ("dark" | "light")] => drive::drive(appearance),
+        _ => Err("Usage: cargo xtask check [name] | claude | drive [dark | light]".into()),
     }
 }
 

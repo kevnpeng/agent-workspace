@@ -1,5 +1,7 @@
+mod palette;
+
 use gpui_kit::{
-    App, FontWeight, Pixels, Rgba, StyleRefinement, Styled,
+    App, FontWeight, Pixels, StyleRefinement, Styled, Window, WindowAppearance,
     base::{
         ColorTokens, Theme, ThemeAppearance,
         input::CursorBlink,
@@ -7,48 +9,40 @@ use gpui_kit::{
     },
     px, transparent_black,
 };
+use palette::{DARK, LIGHT, is_dark};
 use std::borrow::Cow;
 
-const FONTS: [&[u8]; 3] = [
-    include_bytes!("../fonts/special-gothic/SpecialGothic-Regular.otf"),
-    include_bytes!("../fonts/special-gothic/SpecialGothic-SemiBold.otf"),
-    include_bytes!("../fonts/m-plus-1-code/MPLUS1Code-Regular.otf"),
-];
-const INTERFACE: &str = "Special Gothic";
-const CODE_FONT: &str = "M PLUS 1 Code";
-const CODE_IN_TEXT: f32 = 0.92;
+pub use palette::{Palette, palette};
 
-pub const ADDED: Rgba = colour("86cf9b");
-pub const BORDER: Rgba = colour("3a3a3a");
-pub const LINE: Rgba = colour("272727");
-pub const ON_SURFACE: Rgba = colour("f4f4f4");
-pub const ON_SURFACE_MUTED: Rgba = colour("8f8f8f");
-pub const ON_SURFACE_SECONDARY: Rgba = colour("b9b9b9");
-pub const ON_PRIMARY: Rgba = colour("0c1316");
-pub const PRIMARY: Rgba = colour("6ccdea");
-pub const REMOVED: Rgba = colour("f7958b");
-pub const SURFACE: Rgba = colour("101010");
-pub const SURFACE_RAISED: Rgba = colour("191919");
-pub const SURFACE_SELECTED: Rgba = colour("222222");
+const FONTS: [&[u8]; 3] = [
+    include_bytes!("../fonts/recursive/RecursiveSans-Regular.ttf"),
+    include_bytes!("../fonts/recursive/RecursiveSans-SemiBold.ttf"),
+    include_bytes!("../fonts/recursive/RecursiveMono-Regular.ttf"),
+];
+const INTERFACE: &str = "Recursive Sans";
+const CODE_FONT: &str = "Recursive Mono";
+const CODE_IN_TEXT: f32 = 0.9;
 
 pub const SPACING_SM: Pixels = px(8.);
 pub const SPACING_MD: Pixels = px(16.);
-pub const SPACING_LG: Pixels = px(28.);
+pub const SPACING_LG: Pixels = px(24.);
 
-pub const ROUNDED_SM: Pixels = px(4.);
-pub const ROUNDED_MD: Pixels = px(6.);
+pub const ROUNDED_SM: Pixels = px(5.);
+pub const ROUNDED_MD: Pixels = px(8.);
 
-pub const MESSAGE: Typography = Typography::new(INTERFACE, 16., 24., FontWeight::SEMIBOLD);
-pub const BODY: Typography = Typography::new(INTERFACE, 15.5, 24., FontWeight::NORMAL);
+pub const BODY: Typography = Typography::new(INTERFACE, 15., 24., FontWeight::NORMAL);
+pub const BODY_STRONG: Typography = Typography::new(INTERFACE, 15., 24., FontWeight::SEMIBOLD);
 pub const UI: Typography = Typography::new(INTERFACE, 14.5, 20., FontWeight::NORMAL);
 pub const UI_STRONG: Typography = Typography::new(INTERFACE, 14.5, 20., FontWeight::SEMIBOLD);
-pub const CODE: Typography = Typography::new(CODE_FONT, 13., 20., FontWeight::NORMAL);
+pub const LABEL: Typography = Typography::new(INTERFACE, 13., 20., FontWeight::NORMAL);
+pub const LABEL_STRONG: Typography = Typography::new(INTERFACE, 13., 20., FontWeight::SEMIBOLD);
+pub const CODE: Typography = Typography::new(CODE_FONT, 13., 21., FontWeight::NORMAL);
 
 #[derive(Clone, Copy)]
 pub struct Typography {
     family: &'static str,
     size: Pixels,
-    line_height: Pixels,
+    pub line_height: Pixels,
     weight: FontWeight,
 }
 
@@ -78,29 +72,48 @@ pub fn install(cx: &mut App) {
     cx.text_system()
         .add_fonts(FONTS.map(Cow::Borrowed).into())
         .expect("the bundled fonts are readable");
+    use_colours_for(cx.window_appearance(), cx);
+}
+
+pub fn follow_macos(window: &Window) {
+    window
+        .observe_window_appearance(|window, cx| {
+            use_colours_for(window.appearance(), cx);
+            cx.refresh_windows();
+        })
+        .detach();
+}
+
+fn use_colours_for(appearance: WindowAppearance, cx: &mut App) {
+    let (palette, appearance, colours) = if is_dark(appearance) {
+        (DARK, ThemeAppearance::Dark, ColorTokens::dark())
+    } else {
+        (LIGHT, ThemeAppearance::Light, ColorTokens::light())
+    };
+    cx.set_global(palette);
     let shared = Theme::global_mut(cx);
     shared.cursor_blink = CursorBlink::steady();
-    shared.appearance = ThemeAppearance::Dark;
-    shared.tokens.colors = ColorTokens::dark();
-    shared.tokens.colors.foreground = ON_SURFACE.into();
-    shared.tokens.colors.muted_foreground = ON_SURFACE_MUTED.into();
+    shared.appearance = appearance;
+    shared.tokens.colors = colours;
+    shared.tokens.colors.foreground = palette.on_surface.into();
+    shared.tokens.colors.muted_foreground = palette.on_surface_muted.into();
     shared.tokens.typography.sans = INTERFACE.into();
     TextViewDefaults::new()
-        .with_style(formatted_text(shared))
+        .with_style(formatted_text(shared, palette))
         .install(cx);
 }
 
-fn formatted_text(theme: &Theme) -> TextViewStyle {
+fn formatted_text(theme: &Theme, palette: Palette) -> TextViewStyle {
     TextViewStyle::from_theme(theme)
-        .with_foreground(ON_SURFACE_SECONDARY.into())
-        .with_link(ON_SURFACE.into())
-        .with_border(BORDER.into())
-        .with_code_background(SURFACE_RAISED.into())
+        .with_foreground(palette.on_surface_secondary.into())
+        .with_link(palette.on_surface.into())
+        .with_border(palette.border.into())
+        .with_code_background(palette.surface_raised.into())
         .with_table(StyleRefinement::default().bg(transparent_black()))
-        .with_heading(|_| {
+        .with_heading(move |_| {
             StyleRefinement::default()
-                .typography(MESSAGE)
-                .text_color(ON_SURFACE)
+                .typography(BODY_STRONG)
+                .text_color(palette.on_surface)
         })
         .with_inline_code_style(
             StyleRefinement::default()
@@ -114,18 +127,4 @@ fn formatted_text(theme: &Theme) -> TextViewStyle {
                 .typography(CODE)
                 .rounded(ROUNDED_SM),
         )
-}
-
-const fn colour(hex: &str) -> Rgba {
-    assert!(hex.len() == 6, "a colour has six digits");
-    let Ok(value) = u32::from_str_radix(hex, 16) else {
-        panic!("a colour is hexadecimal");
-    };
-    let [_, red, green, blue] = value.to_be_bytes();
-    Rgba {
-        r: red as f32 / 255.,
-        g: green as f32 / 255.,
-        b: blue as f32 / 255.,
-        a: 1.,
-    }
 }

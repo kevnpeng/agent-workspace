@@ -17,6 +17,7 @@ pub enum Event {
     TurnStarted,
     Writing(String),
     Replied(Arc<str>),
+    Blocked(Option<Arc<str>>),
     Failed(Arc<str>),
     StepStarted {
         id: Arc<str>,
@@ -50,6 +51,7 @@ pub enum Event {
 pub enum Outcome {
     Finished,
     Stopped,
+    Blocked,
     Failed(Arc<str>),
 }
 
@@ -75,6 +77,7 @@ impl Event {
             | Self::TurnStarted
             | Self::Writing(_)
             | Self::Replied(_)
+            | Self::Blocked(_)
             | Self::Failed(_)
             | Self::StepStarted { .. }
             | Self::StepEnded { .. }

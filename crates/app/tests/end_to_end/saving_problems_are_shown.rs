@@ -11,7 +11,10 @@ const DISK_IS_FULL: &str =
 const DISK_IS_FULL_UNTIL_ASKED_AGAIN: &str = "CREATE TRIGGER full BEFORE INSERT ON entry
     WHEN NEW.kind = 'reply' AND NOT EXISTS (SELECT 1 FROM entry WHERE text = 'Say hello again')
     BEGIN SELECT RAISE(ABORT, 'the disk is full'); END";
-const NOT_SAVED: &str = "Marimba couldn't save your sessions: the disk is full. It will try again with the next change.";
+const NOT_SAVED: [&str; 2] = [
+    "Your latest messages aren't saved",
+    "Marimba couldn't save them: the disk is full. It will try again with the next change.",
+];
 
 #[gpui_kit::test]
 async fn a_session_that_cannot_be_saved_says_so(
@@ -26,7 +29,7 @@ async fn a_session_that_cannot_be_saved_says_so(
     let window = start(&folder, after);
     assert_eq!(shown(window, after), GREETED);
     send("Say hello", window, after);
-    let expected = [&GREETED[..], &GREETED, &[NOT_SAVED]].concat();
+    let expected = [&GREETED[..], &GREETED, &NOT_SAVED].concat();
     wait_until_shown(&expected, window, after).await;
 }
 
@@ -42,10 +45,10 @@ async fn a_session_that_cannot_be_saved_is_kept_while_another_is_open(
 
     let window = start(&folder, after);
     send("Say hello", window, after);
-    let expected = [&GREETED[..], &GREETED, &[NOT_SAVED]].concat();
+    let expected = [&GREETED[..], &GREETED, &NOT_SAVED].concat();
     wait_until_shown(&expected, window, after).await;
     press("cmd-n", window, after);
-    assert_eq!(shown(window, after), [NOT_SAVED]);
+    assert_eq!(shown(window, after), NOT_SAVED);
     after.executor().advance_clock(RESTS_AFTER);
     press("cmd-n", window, after);
     click_session("Say hello", window, after);
@@ -68,7 +71,7 @@ async fn a_hidden_session_that_cannot_be_saved_says_so_until_it_is(
     press("ctrl-tab", window, after);
     assert_eq!(shown(window, after), GREETED);
     fs::write(folder.path().join("told"), "").expect("the folder is writable");
-    let expected = [&GREETED[..], &[NOT_SAVED]].concat();
+    let expected = [&GREETED[..], &NOT_SAVED].concat();
     wait_until("the problem never showed", || {
         after.run_until_parked();
         shown(window, after) == expected
@@ -92,8 +95,13 @@ fn a_last_session_that_cannot_be_read_says_so(
     folder.change_what_is_saved("UPDATE entry SET kind = 'song'");
 
     let window = start(&folder, after);
-    let problem = "Marimba couldn't open this session: the saved data is damaged (an entry has no known kind).";
-    assert_eq!(shown(window, after), [problem]);
+    let problem = [
+        "This session can't be opened",
+        "Its saved messages are damaged. The files it changed are in its worktree, and your other sessions still work.",
+        "Details: an entry has no known kind",
+        "Show worktree in Finder",
+    ];
+    assert_eq!(shown(window, after), problem);
 }
 
 #[gpui_kit::test]
@@ -107,8 +115,7 @@ fn earlier_messages_that_cannot_be_read_say_so(
     folder.change_what_is_saved("DELETE FROM entry WHERE position = 5");
 
     let window = start(&folder, after);
-    let problem =
-        "Marimba couldn't load earlier messages: the saved data is damaged (an entry is missing).";
+    let problem = "Marimba couldn't load them: the saved data is damaged (an entry is missing).";
     assert!(!shown(window, after).contains(&problem.into()));
     wait_until("the problem never showed", || {
         scroll(px(1_000.), window, after);

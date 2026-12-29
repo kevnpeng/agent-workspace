@@ -1,7 +1,6 @@
 use super::LiveSession;
-use crate::storage::StorageError;
+use crate::{Notice, storage::StorageError};
 use session_model::Entry;
-use std::sync::Arc;
 
 const KEPT_IN_MEMORY: usize = 200;
 const MOST_IN_MEMORY: usize = 400;
@@ -9,7 +8,7 @@ const MOST_IN_MEMORY: usize = 400;
 pub(super) enum OlderEntries {
     NotLoading,
     Loading,
-    Unreadable(Arc<str>),
+    Unreadable(Notice),
 }
 
 impl LiveSession {
@@ -34,16 +33,18 @@ impl LiveSession {
                 added
             }
             Err(error) => {
-                let problem = format!("Marimba couldn't load earlier messages: {error}.");
-                self.older = OlderEntries::Unreadable(problem.into());
+                self.older = OlderEntries::Unreadable(Notice {
+                    headline: "Earlier messages can't be shown".into(),
+                    details: vec![format!("Marimba couldn't load them: {error}.").into()],
+                });
                 0
             }
         }
     }
 
-    pub(super) fn why_older_is_missing(&self) -> Option<&Arc<str>> {
+    pub fn why_older_is_missing(&self) -> Option<&Notice> {
         match &self.older {
-            OlderEntries::Unreadable(problem) => Some(problem),
+            OlderEntries::Unreadable(notice) => Some(notice),
             OlderEntries::NotLoading | OlderEntries::Loading => None,
         }
     }

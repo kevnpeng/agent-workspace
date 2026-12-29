@@ -1,11 +1,10 @@
-use agent_core::{Storage, StorageError};
+use agent_core::{Notice, Storage, StorageError};
 use gpui_kit::{AppContext, Context, EventEmitter, Task};
-use std::sync::Arc;
 
 pub struct StorageWriter {
     storage: Storage,
     writing: Option<Task<()>>,
-    problem: Option<Arc<str>>,
+    problem: Option<Notice>,
 }
 
 pub struct Written;
@@ -25,7 +24,7 @@ impl StorageWriter {
         &self.storage
     }
 
-    pub fn problem(&self) -> Option<&Arc<str>> {
+    pub fn problem(&self) -> Option<&Notice> {
         self.problem.as_ref()
     }
 
@@ -49,7 +48,13 @@ impl StorageWriter {
             self.write_changes(cx);
         }
         let problem = written.err().map(|error| {
-            format!("Marimba couldn't save your sessions: {error}. It will try again with the next change.").into()
+            let reason = format!(
+                "Marimba couldn't save them: {error}. It will try again with the next change."
+            );
+            Notice {
+                headline: "Your latest messages aren't saved".into(),
+                details: vec![reason.into()],
+            }
         });
         if self.problem != problem {
             self.problem = problem;

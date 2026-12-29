@@ -32,7 +32,7 @@ fn env_files_are_copied_without_being_asked_for() {
     assert_eq!(copied(&session), [".env", ".env.local", "apps/web/.env"]);
     let contents = fs::read_to_string(session.worktree().folder.join("apps/web/.env"));
     assert_eq!(contents.expect("it was copied"), SECRET);
-    assert_eq!(session.problems().count(), 0);
+    assert_eq!(session.setup_notices().len(), 0);
     assert_eq!(everything_in(&folder.project()), before);
 }
 
@@ -81,7 +81,7 @@ fn a_worktreeinclude_file_says_what_to_copy_instead() {
     ];
     expected.sort_unstable();
     assert_eq!(copied(&session), expected);
-    assert_eq!(session.problems().count(), 0);
+    assert_eq!(session.setup_notices().len(), 0);
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn an_empty_worktreeinclude_file_copies_nothing() {
     write_file(&folder.project().join(".env"), SECRET);
     let session = begin(&folder);
     assert!(copied(&session).is_empty());
-    assert_eq!(session.problems().count(), 0);
+    assert_eq!(session.setup_notices().len(), 0);
 }
 
 #[test]
@@ -132,7 +132,7 @@ fn a_file_already_in_the_worktree_is_left_alone() {
     let kept = fs::read_to_string(worktree.join(".env")).expect("the hook wrote it");
     assert_eq!(kept, "from the hook\n");
     assert!(worktree.join(".env.local").exists());
-    assert_eq!(session.problems().count(), 0);
+    assert_eq!(session.setup_notices().len(), 0);
 }
 
 #[test]
@@ -146,8 +146,8 @@ fn a_project_without_a_checkout_has_nothing_to_copy() {
     git(&bare, "remote remove origin");
 
     let session = begin(&folder);
-    let problems: Vec<_> = session.problems().collect();
-    assert!(problems.is_empty(), "{problems:?}");
+    let notices = session.setup_notices();
+    assert!(notices.is_empty(), "{notices:?}");
 }
 
 #[test]

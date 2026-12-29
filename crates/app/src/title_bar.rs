@@ -4,8 +4,8 @@ use crate::{
     theme::{self, TypographyExt},
 };
 use gpui_kit::{
-    Div, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, SharedString, Size,
-    Stateful, Styled, TitlebarOptions, WindowOptions, base::TestTextExt, div, point,
+    App, Div, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, SharedString,
+    Size, Stateful, Styled, TitlebarOptions, WindowOptions, base::TestTextExt, div, point,
     prelude::FluentBuilder, px, size,
 };
 
@@ -32,7 +32,8 @@ pub fn window_options() -> WindowOptions {
     }
 }
 
-pub fn title_bar() -> Stateful<Div> {
+pub fn title_bar(cx: &App) -> Stateful<Div> {
+    let palette = theme::palette(cx);
     div()
         .id("title-bar")
         .flex()
@@ -43,8 +44,9 @@ pub fn title_bar() -> Stateful<Div> {
         .w_full()
         .pl(WINDOW_BUTTONS_WIDTH)
         .pr(theme::SPACING_MD)
+        .bg(palette.surface_sidebar)
         .border_b_1()
-        .border_color(theme::LINE)
+        .border_color(palette.line)
         .on_mouse_down(MouseButton::Left, |click, window, _| {
             if click.click_count == 2 {
                 window.titlebar_double_click();
@@ -54,7 +56,8 @@ pub fn title_bar() -> Stateful<Div> {
         })
 }
 
-pub fn title(name: SharedString, project: SharedString) -> Div {
+pub fn title(name: SharedString, project: SharedString, cx: &App) -> Div {
+    let palette = theme::palette(cx);
     div()
         .flex()
         .min_w_0()
@@ -63,7 +66,7 @@ pub fn title(name: SharedString, project: SharedString) -> Div {
             div()
                 .truncate()
                 .typography(theme::UI_STRONG)
-                .text_color(theme::ON_SURFACE)
+                .text_color(palette.on_surface)
                 .child(name.clone())
                 .test_text(name),
         )
@@ -73,13 +76,14 @@ pub fn title(name: SharedString, project: SharedString) -> Div {
                 .max_w(PROJECT_WIDTH)
                 .truncate()
                 .typography(theme::UI)
-                .text_color(theme::ON_SURFACE_MUTED)
+                .text_color(palette.on_surface_muted)
                 .child(project.clone())
                 .test_text(project),
         )
 }
 
-pub fn sessions_button(is_open: bool, needs_user: bool) -> impl IntoElement {
+pub fn sessions_button(is_open: bool, needs_user: bool, cx: &App) -> impl IntoElement {
+    let palette = theme::palette(cx);
     let label = match (is_open, needs_user) {
         (true, _) => "Hide sessions",
         (false, false) => "Show sessions",
@@ -90,13 +94,13 @@ pub fn sessions_button(is_open: bool, needs_user: bool) -> impl IntoElement {
         .h(PICTURE_HEIGHT)
         .rounded(PICTURE_CORNER)
         .border_1()
-        .border_color(theme::ON_SURFACE_SECONDARY)
+        .border_color(palette.on_surface_secondary)
         .child(
             div()
                 .h_full()
                 .w(PICTURE_WIDTH / 3.)
                 .border_r_1()
-                .border_color(theme::ON_SURFACE_SECONDARY),
+                .border_color(palette.on_surface_secondary),
         );
     let dot = div()
         .absolute()
@@ -104,10 +108,10 @@ pub fn sessions_button(is_open: bool, needs_user: bool) -> impl IntoElement {
         .right_1()
         .size(DOT)
         .rounded_full()
-        .bg(theme::PRIMARY);
-    let button = button::icon("sessions", label)
+        .bg(palette.primary);
+    let button = button::icon("sessions", label, cx)
         .relative()
-        .when(is_open, |button| button.bg(theme::SURFACE_SELECTED))
+        .when(is_open, |button| button.bg(palette.surface_selected))
         .child(picture)
         .when(needs_user, |button| button.child(dot))
         .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleSessions), cx));

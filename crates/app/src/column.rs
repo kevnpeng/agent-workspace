@@ -6,7 +6,8 @@ use gpui_kit::{
 };
 use std::sync::Arc;
 
-const WIDTH: Pixels = px(780.);
+const WIDTH: Pixels = px(800.);
+pub const TURN_NUMBER_WIDTH: Pixels = px(34.);
 
 pub fn in_column(content: impl IntoElement) -> Div {
     div()

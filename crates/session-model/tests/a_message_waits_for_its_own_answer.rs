@@ -72,17 +72,17 @@ fn a_failed_turn_says_why_and_can_be_followed_by_another() {
 }
 
 #[test]
-fn a_failure_during_a_turn_does_not_end_it() {
+fn a_blocked_message_does_not_end_the_turn() {
     let mut session = Session::start("one".into());
     session.apply(Event::TurnStarted);
-    session.apply(Event::Failed("A hook blocked this.".into()));
+    session.apply(Event::Blocked(Some("Tickets only please".into())));
     assert!(session.is_in_a_turn());
 
     session.apply(FINISHED_ANSWER);
     assert!(!session.is_in_a_turn());
     assert_eq!(
         session.entries()[1..],
-        [Entry::Failure("A hook blocked this.".into())]
+        [Entry::Blocked(Some("Tickets only please".into()))]
     );
 }
 
@@ -106,6 +106,7 @@ fn requests(session: &Session) -> Vec<&str> {
             | Entry::MemoryChange(_)
             | Entry::Stopped
             | Entry::CutOff
+            | Entry::Blocked(_)
             | Entry::Failure(_) => None,
         })
         .collect()

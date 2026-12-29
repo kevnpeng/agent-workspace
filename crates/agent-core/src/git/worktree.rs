@@ -1,5 +1,5 @@
 use super::{
-    GitError, Notice, Project, Stop,
+    GitError, Project, SetupProblem, Stop,
     command::{ask, git, work},
     ignored_files,
     listed::worktrees,
@@ -36,7 +36,7 @@ enum Progress {
 
 struct Start {
     commit: &'static str,
-    notice: Option<Notice>,
+    problem: Option<SetupProblem>,
 }
 
 impl Worktree {
@@ -50,7 +50,7 @@ impl Worktree {
         }
     }
 
-    pub(crate) fn make(&self, stop: &Stop) -> Result<Vec<Notice>, GitError> {
+    pub(crate) fn make(&self, stop: &Stop) -> Result<Vec<SetupProblem>, GitError> {
         if !self.project.folder().is_dir() {
             return Err(GitError::ProjectIsGone(self.project.folder().to_owned()));
         }
@@ -70,7 +70,7 @@ impl Worktree {
         if let Some(parent) = self.folder.parent() {
             fs::create_dir_all(parent).map_err(GitError::Folder)?;
         }
-        let mut notices: Vec<Notice> = if self.has_commit(&format!("refs/heads/{branch}"))? {
+        let mut problems: Vec<SetupProblem> = if self.has_commit(&format!("refs/heads/{branch}"))? {
             let hook_failed = self.add(|add| add.arg(&*self.folder).arg(&branch), stop)?;
             hook_failed.into_iter().collect()
         } else {
@@ -80,9 +80,9 @@ impl Worktree {
                 |add| add.args(new_branch).arg(&*self.folder).arg(start.commit),
                 stop,
             )?;
-            start.notice.into_iter().chain(hook_failed).collect()
+            start.problem.into_iter().chain(hook_failed).collect()
         };
-        notices.extend(ignored_files::copy(
+        problems.extend(ignored_files::copy(
             self.project.folder(),
             &self.folder,
             stop,
@@ -91,21 +91,21 @@ impl Worktree {
         if stop.is_asked() {
             return Err(GitError::Stopped);
         }
-        Ok(notices)
+        Ok(problems)
     }
 
     fn add(
         &self,
         what: impl FnOnce(&mut Command) -> &mut Command,
         stop: &Stop,
-    ) -> Result<Option<Notice>, GitError> {
+    ) -> Result<Option<SetupProblem>, GitError> {
         let mut add = self.git();
         add.args(["worktree", "add", "--quiet", "--lock"])
             .args(["--reason", BEING_MADE]);
         match work(what(&mut add), None, stop) {
             Ok(()) => Ok(None),
-            Err(error) if error.is_an_answer() && self.progress()? == Progress::HalfMade => {
-                Ok(Some(Notice::HookFailed(error)))
+            Err(GitError::Refused(refusal)) if self.progress()? == Progress::HalfMade => {
+                Ok(Some(SetupProblem::HookFailed(refusal)))
             }
             Err(error) => Err(error),
         }
@@ -124,12 +124,12 @@ impl Worktree {
         if has_remote && self.has_commit(LATEST)? {
             Ok(Start {
                 commit: LATEST,
-                notice: not_fetched.map(Notice::NotFetched),
+                problem: not_fetched.map(SetupProblem::NotFetched),
             })
         } else if self.has_commit("HEAD")? {
             Ok(Start {
                 commit: "HEAD",
-                notice: has_remote.then_some(Notice::StartedFromTheCheckout(not_fetched)),
+                problem: has_remote.then_some(SetupProblem::StartedFromTheCheckout(not_fetched)),
             })
         } else {
             Err(GitError::NoCommits)

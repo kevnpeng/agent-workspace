@@ -70,6 +70,25 @@ async fn a_session_still_needs_a_review_after_reopening(
 }
 
 #[gpui_kit::test]
+fn a_session_that_failed_says_so_until_it_goes_on(
+    before: &mut TestAppContext,
+    after: &mut TestAppContext,
+) {
+    let folder = Folder::new("failed-elsewhere");
+    let window = start(&folder, before);
+    open_project(window, &folder, before);
+    send("Fail", window, before);
+    let listed = |status| ["Sessions", "project", "Fail", status];
+    wait_for_sessions(&listed("failed"), window, before);
+    quit(before);
+
+    let window = start(&folder, after);
+    assert_eq!(sessions_shown(window, after), listed("failed"));
+    send("Say hello", window, after);
+    wait_for_sessions(&listed("now"), window, after);
+}
+
+#[gpui_kit::test]
 async fn a_session_cut_off_by_a_crash_needs_a_review(
     before: &mut TestAppContext,
     after: &mut TestAppContext,
@@ -114,12 +133,17 @@ async fn a_damaged_session_does_not_keep_the_others_closed(
     );
 
     let window = start(&folder, after);
-    let problem = "Marimba couldn't open this session: the saved data is damaged (an entry has no known kind).";
-    assert_eq!(shown(window, after), [problem]);
+    let problem = [
+        "This session can't be opened",
+        "Its saved messages are damaged. The files it changed are in its worktree, and your other sessions still work.",
+        "Details: an entry has no known kind",
+        "Show worktree in Finder",
+    ];
+    assert_eq!(shown(window, after), problem);
     click_session("Say hello 1", window, after);
     wait_until_shown(&["Say hello 1", "Hello."], window, after).await;
     click_session("Say hello 2", window, after);
-    wait_until_shown(&[problem], window, after).await;
+    wait_until_shown(&problem, window, after).await;
     press("ctrl-cmd-s", window, after);
     assert!(has_button("Show sessions", window, after));
     press("cmd-n", window, after);

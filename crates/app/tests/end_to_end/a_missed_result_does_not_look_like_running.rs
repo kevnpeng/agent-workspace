@@ -15,7 +15,9 @@ async fn steps_and_approvals_end_with_their_turn(cx: &mut TestAppContext) {
         &["Run", "deploy", "waiting"],
         &["Run\u{a0}", "deploy", "?"],
         &["Deny", "Allow for this session", "Allow once"],
-        &["For this session: run deploy *, treat /elsewhere as part of the project"],
+        &[
+            "\u{201c}Allow for this session\u{201d} covers work in /elsewhere as if it were part of the project, and any command, sandboxed or not, starting with deploy.",
+        ],
     ];
     wait_until_shown(&asking.concat(), window, cx).await;
 

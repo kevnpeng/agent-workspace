@@ -1,10 +1,10 @@
 use crate::{
     button,
-    column::{in_column, text},
+    column::in_column,
     theme::{self, TypographyExt},
 };
 use gpui_kit::{
-    App, AppContext, ClickEvent, Context, Div, Entity, EventEmitter, ParentElement, Role,
+    App, AppContext, ClickEvent, Context, Div, Entity, EventEmitter, ParentElement, Pixels, Role,
     SharedString, Styled, Subscription, Window,
     base::{
         Button, Textarea,
@@ -12,11 +12,12 @@ use gpui_kit::{
     },
     div,
     prelude::FluentBuilder,
+    px,
 };
-use std::sync::Arc;
 
 const FEWEST_LINES: usize = 1;
 const MOST_LINES: usize = 12;
+const STOP_SIZE: Pixels = px(11.);
 
 pub struct MessageBox {
     text: Entity<TextareaState>,
@@ -80,28 +81,23 @@ impl MessageBox {
     }
 }
 
-pub fn footer<'a>(
-    problems: impl IntoIterator<Item = &'a Arc<str>>,
+pub fn footer(
+    notices: Option<Div>,
     message: &Entity<MessageBox>,
     approval: Option<Div>,
     button: Button,
     cx: &App,
 ) -> Div {
-    let problems = problems.into_iter().enumerate().map(|(index, problem)| {
-        div()
-            .pb_2()
-            .typography(theme::BODY)
-            .child(text(("problem", index), problem))
-    });
+    let palette = theme::palette(cx);
     let message_box = div()
         .flex()
         .flex_col()
         .rounded(theme::ROUNDED_MD)
         .border_1()
-        .border_color(theme::BORDER)
-        .bg(theme::SURFACE_RAISED)
+        .border_color(palette.border)
+        .bg(palette.surface_raised)
         .typography(theme::BODY)
-        .text_color(theme::ON_SURFACE)
+        .text_color(palette.on_surface)
         .children(approval)
         .child(
             div()
@@ -112,27 +108,33 @@ pub fn footer<'a>(
                 .child(Textarea::new(&message.read(cx).text))
                 .child(div().flex().justify_end().child(button)),
         );
-    in_column(div().children(problems).child(message_box))
+    in_column(div().children(notices).child(message_box))
         .flex_none()
         .pt_2()
         .pb_5()
 }
 
 pub fn send_button(message: &Entity<MessageBox>, cx: &App) -> Button {
+    let palette = theme::palette(cx);
     let can_send = !message.read(cx).is_empty(cx);
     let message = message.clone();
-    icon("send", "Send", "↑")
+    icon("send", "Send", cx)
+        .child("↑")
         .disabled(!can_send)
-        .when(!can_send, |send| send.text_color(theme::ON_SURFACE_MUTED))
+        .when(!can_send, |send| send.text_color(palette.on_surface_muted))
         .on_click(move |_, _, cx| message.update(cx, |message, cx| message.submit(cx)))
 }
 
-pub fn stop_button(stop: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Button {
-    icon("stop", "Stop", "■").on_click(button::first_click(stop))
+pub fn stop_button(
+    stop: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Button {
+    let square = div().size(STOP_SIZE).bg(theme::palette(cx).on_surface);
+    icon("stop", "Stop", cx)
+        .child(square)
+        .on_click(button::first_click(stop))
 }
 
-fn icon(id: &'static str, label: &'static str, symbol: &'static str) -> Button {
-    button::icon(id, label)
-        .bg(theme::SURFACE_SELECTED)
-        .child(symbol)
+fn icon(id: &'static str, label: &'static str, cx: &App) -> Button {
+    button::icon(id, label, cx).bg(theme::palette(cx).surface_selected)
 }

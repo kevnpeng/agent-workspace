@@ -19,7 +19,7 @@ const ASKING: [&str; 11] = [
     "Deny",
     "Allow for this session",
     "Allow once",
-    "For this session: run make *, treat /elsewhere as part of the project",
+    "\u{201c}Allow for this session\u{201d} covers work in /elsewhere as if it were part of the project, and any command, sandboxed or not, starting with make.",
 ];
 
 #[gpui_kit::test]

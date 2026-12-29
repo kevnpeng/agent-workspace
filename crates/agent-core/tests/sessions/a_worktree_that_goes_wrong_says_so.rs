@@ -1,6 +1,6 @@
 use crate::folder::{
     Folder, PATIENCE, add_hook, commit_file, fail, finish, finish_the_turn, git, give_it_a_remote,
-    only_problem, request, send_again, start, stop_once, write_program,
+    only_notice, request, send_again, start, stop_once, write_program,
 };
 use agent_core::Began;
 use session_model::Entry;
@@ -35,14 +35,11 @@ fn it_says_so_when_the_latest_code_cannot_be_fetched() {
 
     let (mut session, preparation) = start("Say hello", &folder);
     let mut events = finish(&mut session, preparation);
-    let problems: Vec<_> = session.problems().cloned().collect();
-    assert!(
-        problems[0].contains("the code you last fetched"),
-        "{problems:?}"
-    );
+    let notice = only_notice(&session);
+    assert!(notice.contains("the code you last fetched"), "{notice}");
     finish_the_turn(&mut session, &mut events);
     session.send("Again");
-    assert_eq!(session.problems().count(), 0);
+    assert_eq!(session.setup_notices().len(), 0);
 }
 
 #[test]
@@ -56,8 +53,8 @@ fn it_says_so_when_it_starts_from_what_is_checked_out() {
     let (mut session, preparation) = start("Say hello", &folder);
     finish(&mut session, preparation);
     assert!(session.worktree().folder.join("feature.ts").exists());
-    let problem = only_problem(&session);
-    assert!(problem.contains("has checked out"), "{problem}");
+    let problem = only_notice(&session);
+    assert!(problem.contains("current commit"), "{problem}");
 }
 
 #[test]
@@ -73,7 +70,7 @@ fn a_hook_that_fails_does_not_stop_the_session() {
         let (mut session, preparation) = start("Say hello", &folder);
         finish(&mut session, preparation);
         assert!(session.worktree().folder.join("deliver.ts").exists());
-        let problem = only_problem(&session);
+        let problem = only_notice(&session);
         assert!(problem.contains("hook failed"), "{problem}");
         assert!(problem.contains(reason), "{problem}");
     }
